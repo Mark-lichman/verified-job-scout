@@ -5,7 +5,7 @@ import unittest
 from jobscout import comp
 from jobscout.ats import Posting, parse_url, strip_html, _workday_age
 from jobscout.config import DEFAULTS
-from jobscout.dedup import Ledger, norm, url_key
+from jobscout.dedup import Ledger, board_slug, norm, norm_company, role_keys, url_key
 from jobscout.filters import Filter
 
 
@@ -69,6 +69,66 @@ class Dedup(unittest.TestCase):
             self.assertEqual(Ledger(d).status(p), "SEEN")
             led.add_applied("Beta", "Sr. PM")
             self.assertEqual(Ledger(d).status(posting(company="Beta", url="https://x/y")), "APPLIED")
+
+
+class Repost(unittest.TestCase):
+    """The same role under a new job id: a repost, a second board or a renamed board."""
+    SENT = dict(ats="ashby", board="acmehealth", company="Acme Health", title="Sr. Product Manager, Payer",
+                url="https://jobs.ashbyhq.com/acmehealth/0b2f1c3d-1111-2222-3333-444455556666")
+
+    def ledger(self, d):
+        led = Ledger(d)
+        led.record_sent([posting(**self.SENT)])
+        return Ledger(d)
+
+    def test_norm_company(self):
+        self.assertEqual(norm_company("Acme Health, Inc."), "acme")
+        self.assertEqual(norm_company("ACME (US) LLC"), "acme")
+        self.assertEqual(norm_company("acmehealth"), "acmehealth")
+
+    def test_board_slug(self):
+        self.assertEqual(board_slug("https://jobs.lever.co/acme/abc"), "acme")
+        self.assertEqual(board_slug("https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/X_R1"), "acme")
+        self.assertEqual(board_slug("https://careers-acme.icims.com/jobs/1/x/job"), "acme")
+        self.assertEqual(board_slug("https://example.com/careers/1"), "")
+
+    def test_role_keys(self):
+        self.assertEqual(role_keys("Acme Health", "Sr. PM", self.SENT["url"]),
+                         {"acme|senior product manager", "acmehealth|senior product manager"})
+        self.assertEqual(role_keys("Acme", "", self.SENT["url"]), set())
+        self.assertEqual(role_keys("AB", "PM"), set())  # names under 3 letters are too loose
+
+    def test_new_id_same_board_is_seen(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = posting(**dict(self.SENT, url="https://jobs.ashbyhq.com/acmehealth/99999999-1111-2222-3333-444455556666"))
+            self.assertEqual(self.ledger(d).status(p), "SEEN")
+
+    def test_moved_to_another_system_by_company_name(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = posting(ats="greenhouse", board="acme", company="Acme Health, Inc.", title="Senior Product Manager - Payer",
+                        url="https://job-boards.greenhouse.io/acme/jobs/7654321")
+            self.assertEqual(self.ledger(d).status(p), "SEEN")
+
+    def test_board_slug_matches_when_names_differ(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = posting(ats="lever", board="acmehealth", company="Acmehealth Group", title="Senior PM, Payer",
+                        url="https://jobs.lever.co/acmehealth/abcd")
+            self.assertEqual(self.ledger(d).status(p), "SEEN")
+
+    def test_other_title_or_company_is_new(self):
+        with tempfile.TemporaryDirectory() as d:
+            led = self.ledger(d)
+            self.assertEqual(led.status(posting(**dict(self.SENT, title="Director of Product",
+                             url="https://jobs.ashbyhq.com/acmehealth/x"))), "NEW")
+            self.assertEqual(led.status(posting(company="Zenith", title="Senior Product Manager, Payer",
+                             url="https://jobs.lever.co/zenith/x")), "NEW")
+
+    def test_repost_of_applied_role(self):
+        with tempfile.TemporaryDirectory() as d:
+            Ledger(d).add_applied("Acme Health Inc", "Senior Product Manager, Payer", self.SENT["url"])
+            p = posting(ats="greenhouse", board="acmehealth", company="Acme Health", title="Sr. PM - Payer",
+                        url="https://job-boards.greenhouse.io/acmehealth/jobs/7654321")
+            self.assertEqual(Ledger(d).status(p), "APPLIED")
 
 
 class Filters(unittest.TestCase):

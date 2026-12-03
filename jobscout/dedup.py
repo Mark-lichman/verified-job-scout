@@ -9,6 +9,8 @@ import re
 from datetime import date
 from pathlib import Path
 
+from .ats import parse_url
+
 APPLIED_FIELDS = ["date", "company", "title", "url", "status"]
 
 
@@ -38,6 +40,43 @@ def role_key(company, title):
     return f"{norm(company)}|{norm(title)}"
 
 
+# Words that differ between a company's board name, its legal name and its ATS slug.
+_COMPANY_NOISE = re.compile(r"\b(inc|llc|ltd|corp|corporation|co|company|pbc|plc|gmbh|technologies|"
+                            r"health ?care|health|labs?|ai|hq)\b")
+
+
+def norm_company(company):
+    """'Acme Health, Inc.' and 'ACME (US)' both become 'acme'. A slug has no word breaks, so
+    'acmehealth' stays as it is; role_keys() matches on the name and the slug separately."""
+    c = re.sub(r"\(.*?\)", " ", (company or "").lower())
+    return re.sub(r"[^a-z0-9]", "", _COMPANY_NOISE.sub(" ", c))
+
+
+def board_slug(url):
+    """The employer part of an ATS posting URL: the Greenhouse, Ashby, Lever, Workable,
+    SmartRecruiters or Rippling slug, the Workday tenant, the Teamtailor or iCIMS subdomain."""
+    ats, board, _ = parse_url(url or "")
+    if ats in ("aggregator", "unknown") or not board:
+        return ""
+    if ats == "workday":
+        return board.split(".")[0]
+    if ats in ("teamtailor", "icims"):
+        return board.split(".")[0].removeprefix("careers-")
+    return board
+
+
+def role_keys(company, title, url=""):
+    """Repost check: the same role under a NEW job id (a repost, a second board, a renamed
+    board) has a new URL, so match on company plus title. The company is taken two ways, from
+    its name and from the board slug in the URL, because boards and ledgers spell it
+    differently. Known limit: two real openings with the same title at one company count as one."""
+    t = norm(title)
+    if not t:
+        return set()
+    names = {norm_company(company), norm_company(board_slug(url))}
+    return {f"{n}|{t}" for n in names if len(n) >= 3}
+
+
 class Ledger:
     def __init__(self, state_dir):
         self.dir = Path(state_dir)
@@ -50,10 +89,21 @@ class Ledger:
                 f = line.split("\t")
                 if len(f) >= 5:
                     self.seen_urls[f[0]] = f[1]
-                    self.seen_roles.add(role_key(f[2], f[3]))
+                    self.seen_roles |= self._keys(f[2], f[3], f[4])
         self.applied = self.read_applied()
         self.applied_urls = {url_key(a["url"]): a for a in self.applied if a.get("url")}
-        self.applied_roles = {role_key(a["company"], a["title"]): a for a in self.applied}
+        self.applied_roles = {}
+        for a in self.applied:
+            for k in self._keys(a.get("company"), a.get("title"), a.get("url")):
+                self.applied_roles.setdefault(k, a)
+
+    @staticmethod
+    def _keys(company, title, url):
+        """The old company|title key plus the repost keys (company name and board slug)."""
+        keys = role_keys(company, title, url)
+        if title:
+            keys.add(role_key(company, title))
+        return keys
 
     def read_applied(self):
         if not self.applied_path.exists():
@@ -64,10 +114,10 @@ class Ledger:
     def status(self, p):
         """NEW, SEEN or APPLIED for a Posting."""
         k = url_key(p.url)
-        rk = role_key(p.company, p.title)
-        if k in self.applied_urls or rk in self.applied_roles:
+        rks = self._keys(p.company, p.title, p.url)
+        if k in self.applied_urls or not rks.isdisjoint(self.applied_roles):
             return "APPLIED"
-        if k in self.seen_urls or rk in self.seen_roles:
+        if k in self.seen_urls or not rks.isdisjoint(self.seen_roles):
             return "SEEN"
         return "NEW"
 
