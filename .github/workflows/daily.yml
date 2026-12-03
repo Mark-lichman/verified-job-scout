@@ -18,7 +18,7 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90   # a registry sweep with many Workday boards takes a while
     # Do nothing in a copy that has not been set up yet (no JOBSCOUT_PROFILE secret).
     env:
       CONFIGURED: ${{ secrets.JOBSCOUT_PROFILE != '' }}
@@ -51,6 +51,14 @@ jobs:
         run: |
           printf '%s' "$JOBSCOUT_CONFIG_TOML" > config.toml
           printf '%s' "$JOBSCOUT_PROFILE_MD" > profile.md
+
+      # Optional: set the repository variable JOBSCOUT_IMPORT_BOARDS to "true" to keep the board
+      # registry filled from the public lists of github.com/kalil0321/ats-scrapers (CC0).
+      - name: Import public board lists
+        if: env.CONFIGURED == 'true' && vars.JOBSCOUT_IMPORT_BOARDS == 'true'
+        run: |
+          git clone --depth 1 https://github.com/kalil0321/ats-scrapers "$RUNNER_TEMP/ats-scrapers"
+          python -m jobscout boards import "$RUNNER_TEMP/ats-scrapers/ats-companies"
 
       - name: Build and send the shortlist
         if: env.CONFIGURED == 'true'
