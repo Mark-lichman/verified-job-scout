@@ -1,0 +1,173 @@
+"""The change log, run stats and watch rules, offline. Run with: python -m unittest"""
+import os
+import shutil
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from unittest import mock
+
+from jobscout import config, pipeline
+from jobscout.ats import Posting
+from jobscout.changelog import ChangeLog
+from jobscout.filters import Filter
+from jobscout.registry import Registry
+from tests.support import job, make_cfg
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.responses = []
+        self.patch = mock.patch.object(pipeline, "sweep", self.fake_sweep)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def fake_sweep(self, boards, terms=(), log=print):
+        status, jobs = self.responses.pop(0)
+        return {b: (status, list(jobs)) for b in boards}
+
+    def run_once(self, status, jobs, cfg=None, dry_run=False):
+        self.responses.append((status, jobs))
+        return pipeline.run(cfg or make_cfg(self.tmp), dry_run=dry_run, log=lambda *a: None)
+
+    def ids(self, postings):
+        return sorted(p.job_id for p in postings)
+
+
+class ChangeLogRules(Base):
+    def test_first_sweep_reports_target_roles(self):
+        self.assertEqual(self.ids(self.run_once(200, [job("a"), job("b", title="Head of Product")])), ["a", "b"])
+
+    def test_same_ids_are_not_new(self):
+        self.run_once(200, [job("a")])
+        self.assertEqual(self.run_once(200, [job("a")]), [])
+
+    def test_new_id_is_new(self):
+        self.run_once(200, [job("a")])
+        self.assertEqual(self.ids(self.run_once(200, [job("a"), job("c", title="Director of Product")])), ["c"])
+
+    def test_compare_by_id_not_date(self):
+        self.run_once(200, [job("a")])
+        # The board republished the same job with today's date: same ID, so not new.
+        self.assertEqual(self.run_once(200, [job("a", posted=date.today().isoformat())]), [])
+
+    def test_rate_limit_keeps_snapshot(self):
+        self.run_once(200, [job("a")])
+        self.run_once(429, [])
+        self.run_once(-1, [])
+        self.assertEqual(self.run_once(200, [job("a")]), [], "429 and errors must not read as an empty board")
+
+    def test_flicker_inside_two_misses_is_not_new(self):
+        self.run_once(200, [job("a"), job("b", title="Director of Product")])
+        self.run_once(200, [job("a")])  # b missing once
+        self.assertEqual(self.run_once(200, [job("a"), job("b", title="Director of Product")]), [],
+                         "b came back inside the window")
+
+    def test_removed_after_two_misses(self):
+        cl = ChangeLog(self.tmp)
+        cl.update("ashby", "x", 200, [job("a"), job("b")])
+        self.assertEqual(cl.update("ashby", "x", 200, [job("a")]).removed, [])
+        removed = cl.update("ashby", "x", 200, [job("a")]).removed
+        self.assertEqual([r[0] for r in removed], ["b"])
+        self.assertEqual([p.job_id for p in cl.update("ashby", "x", 200, [job("a"), job("b")]).new], ["b"],
+                         "after removal, a job that comes back is new")
+
+    def test_closed_application_is_counted(self):
+        cfg = make_cfg(self.tmp)
+        self.run_once(200, [job("a"), job("b", title="Director of Product")], cfg)
+        from jobscout.dedup import Ledger
+        Ledger(cfg["state_dir"]).add_applied("Acme Health", "Director of Product", job("b").url)
+        self.run_once(200, [job("a")], cfg)
+        self.run_once(200, [job("a")], cfg)
+        stats = (Path(cfg["digest_dir"]) / f"{date.today().isoformat()}-stats.json").read_text(encoding="utf-8")
+        self.assertIn('"applied_closed": 1', stats)
+
+    def test_dry_run_leaves_the_change_log(self):
+        self.run_once(200, [job("a")], dry_run=True)
+        self.assertEqual(self.ids(self.run_once(200, [job("a")])), ["a"])
+
+    def test_snapshot_survives_a_restart_and_board_spelling(self):
+        cl = ChangeLog(self.tmp)
+        cl.update("ashby", "Hippocratic%20AI", 200, [job("a")])
+        cl.save()
+        self.assertEqual(ChangeLog(self.tmp).update("ashby", "hippocratic ai", 200, [job("a")]).new, [])
+
+    def test_over_the_cap_stays_new(self):
+        cfg = make_cfg(self.tmp, scoring={"max_candidates": 1})
+        b = dict(title="Head of Product", posted=date.today().isoformat())
+        first = self.run_once(200, [job("a"), job("b", **b)], cfg)
+        self.assertEqual(self.ids(first), ["b"])
+        self.assertEqual(self.ids(self.run_once(200, [job("a"), job("b", **b)], cfg)), ["a"])
+
+    def test_changelog_off_reports_everything_not_sent(self):
+        cfg = make_cfg(self.tmp, changelog={"enabled": False})
+        self.run_once(200, [job("a")], cfg)
+        # Without the change log, the sent ledger still stops repeats.
+        self.assertEqual(self.ids(self.run_once(200, [job("a"), job("b", title="Head of Product")], cfg)), ["b"])
+
+
+class Filters(Base):
+    def test_filters_and_drop_counts(self):
+        cfg = make_cfg(self.tmp, pay={"floor": 160000})
+        out = self.run_once(200, [job("a", title="Lead Production Technician"),
+                                  job("b", title="Director of Production"),
+                                  job("c", loc="London, UK"),
+                                  job("d", posted="2001-01-01"),
+                                  job("e", comp="$120K - $150K"),
+                                  job("f", title="Director of Product")],
+                            make_cfg(self.tmp, pay={"floor": 160000},
+                                     search={"location_include": ["Remote", "United States"]}))
+        self.assertEqual(self.ids(out), ["f"])
+        stats = (Path(cfg["digest_dir"]) / f"{date.today().isoformat()}-stats.json").read_text(encoding="utf-8")
+        for reason in ('"title": 2', '"location": 1', '"age": 1', '"below pay floor": 1'):
+            self.assertIn(reason, stats)
+        self.assertIn('"found": 6', stats)
+        self.assertIn('"sent": 1', stats)
+
+    def test_production_is_not_product(self):
+        f = Filter(config.DEFAULTS["search"])
+        self.assertFalse(f.title_ok("Director of Production"))
+        self.assertTrue(f.title_ok("Director of Products"))
+        self.assertTrue(f.title_ok("Sr. Director, Product"))
+
+    def test_near_miss(self):
+        f = Filter(config.DEFAULTS["search"])
+        self.assertTrue(f.near_miss(job("a", title="Director, Platform Strategy")))
+        self.assertFalse(f.near_miss(job("a", title="Senior Product Manager")))  # matched already
+        self.assertFalse(f.near_miss(job("a", title="Platform Engineer Lead")))  # excluded
+        self.assertFalse(f.near_miss(job("a", title="Director, Platform", posted="2001-01-01")))
+
+    def test_in_run_repost_is_a_duplicate(self):
+        out = self.run_once(200, [job("a"), job("b")])  # same company and title, two IDs
+        self.assertEqual(len(out), 1)
+
+
+class Industry(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.cfg = make_cfg(self.tmp)
+
+    def reg(self):
+        return Registry(self.cfg, os.path.join(self.tmp, "state"))
+
+    def test_outside_industry_is_dropped(self):
+        reg = self.reg()
+        reg.row("ashby", "rocket", "Rocket")
+        cl = ChangeLog(self.tmp)
+        from jobscout.dedup import Ledger
+        p = Posting("ashby", "rocket", "z", "Senior Product Manager", "Rocket", "Remote", "u", remote=True,
+                    description="Launch vehicles.")
+        r = pipeline.collect({("ashby", "rocket"): (200, [p])}, reg, cl,
+                             Ledger(os.path.join(self.tmp, "state")), Filter(self.cfg["search"]), [])
+        self.assertEqual(r.candidates, [])
+        self.assertEqual(r.drops["board outside your industry"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

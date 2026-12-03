@@ -16,7 +16,7 @@ LABELS = {"A": "Tier A: apply today", "B": "Tier B: worth a look", "C": "Tier C:
           "Unscored": "Verified matches (unscored)"}
 
 
-def markdown(postings, stats, sc):
+def markdown(postings, stats, sc, near=()):
     today = date.today().isoformat()
     lines = [f"# Job shortlist, {today}", "",
              f"{len(postings)} roles. Every link was open on the employer's own job board when this ran.", ""]
@@ -38,8 +38,18 @@ def markdown(postings, stats, sc):
                 if p.extra.get(k):
                     lines.append(f"- **{label}:** {p.extra[k]}")
             lines += [f"- **Apply:** {p.url}", ""]
-    lines += ["---", "", "**This run:** " + ", ".join(f"{k} {v}" for k, v in stats.items()), ""]
+    if near:
+        lines += ["## Near misses: senior titles your title rules did not match", "",
+                  "Open now, not scored. If one fits, add a phrase from it to title_include.", ""]
+        lines += [f"- {p.title} at {p.company} ({p.location}): {p.url}" for p in near] + [""]
+    lines += ["---", "", "**This run:**", ""]
+    lines += [f"- **{k}:** {v}" for k, v in stats.items()] + [""]
     return "\n".join(lines)
+
+
+def counts_line(counter):
+    """'title 12, age 3' from a Counter, largest first."""
+    return ", ".join(f"{k} {v}" for k, v in counter.most_common()) or "none"
 
 
 def to_html(md):

@@ -6,6 +6,7 @@ from . import config, pipeline
 from .ats import SEARCHED, list_board, parse_url, verify
 from .dedup import Ledger
 from .registry import Registry, tier_for
+from .sweep import Locked
 
 
 def main(argv=None):
@@ -17,6 +18,8 @@ def main(argv=None):
 
     r = sub.add_parser("run", help="build today's shortlist and send it")
     r.add_argument("--dry-run", action="store_true", help="write the digest file only: no email, no state changes")
+    r.add_argument("--tier", choices=["daily", "weekly", "full", "auto"],
+                   help="which boards to sweep (default: [boards] tier in config, normally daily)")
 
     bs = sub.add_parser("boards", help="build and inspect the board registry (state/boards.csv)")
     bsub = bs.add_subparsers(dest="action", required=True)
@@ -46,7 +49,11 @@ def main(argv=None):
     cfg = config.load(args.config)
 
     if args.cmd == "run":
-        pipeline.run(cfg, dry_run=args.dry_run)
+        try:
+            pipeline.run(cfg, dry_run=args.dry_run, tier=args.tier)
+        except Locked as e:
+            print(f"skipped: {e}")
+            return 3
     elif args.cmd == "boards":
         reg = Registry(cfg, config.resolve(cfg, cfg["state_dir"]))
         if args.action == "import":

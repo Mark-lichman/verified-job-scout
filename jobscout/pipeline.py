@@ -1,116 +1,210 @@
-"""One run: find boards, sweep them, filter, dedupe, check pay, score, send.
+"""One run: pick boards, sweep them, keep what is new, filter, dedupe, check pay, score, send.
 
 The core guarantee: every posting in the shortlist came from a call to the employer's own job
 board API during this run, so it was open when the shortlist was built. Search results and
 community boards only ever add BOARDS to sweep, never postings to report.
+
+With the change log on (the default), a run looks only at jobs whose IDs are new since the last
+run on that board. See changelog.py for the rules.
 """
+import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from . import comp, community, config, digest, notify
-from .ats import SUPPORTED, fetch_detail, list_board
-from .dedup import Ledger
+from .ats import SUPPORTED, fetch_detail
+from .changelog import ChangeLog
+from .dedup import Ledger, url_key
 from .discover import discover
 from .filters import Filter
+from .registry import Registry, key, tier_for
 from .score import Scorer
+from .sweep import Locked, state_lock, sweep
 
 
-def run(cfg, dry_run=False, log=print):
-    stats = Counter()
+class Run:
+    """What one sweep found, counted by system and by drop reason."""
+
+    def __init__(self):
+        self.by_system = {}       # ats -> Counter(boards, found, new, matched, sent, answer <status>)
+        self.drops = Counter()    # reason -> postings dropped
+        self.near = []            # near-miss postings
+        self.closed = []          # applied postings whose job left the board
+        self.candidates = []
+
+    def count(self, ats, what, n=1):
+        self.by_system.setdefault(ats, Counter())[what] += n
+
+    def total(self, what):
+        return sum(c[what] for c in self.by_system.values())
+
+    def system_lines(self):
+        out = {}
+        for ats, c in sorted(self.by_system.items()):
+            names = {"answer 404": "gone", "answer 429": "rate limited", "answer -1": "no answer"}
+            bad = ", ".join(f"{c[k]} {label}" for k, label in names.items() if c[k])
+            out[ats] = (f"{c['boards']} boards, {c['found']} open, {c['new']} new, {c['matched']} matched, "
+                        f"{c['sent']} sent" + (f" ({bad})" if bad else ""))
+        return out
+
+
+def collect(results, reg, changes, ledger, flt, listed, seed_only=False):
+    """Sweep results -> candidate postings. Applies the change log, the board's industry tag,
+    the title, age and location rules, the sent and applied memory, and in-run duplicates."""
+    run = Run()
+    listed = {key(a, b) for a, b in listed}
+    seen_jobs, seen_roles = set(), set()
+    for (ats, board), (status, postings) in sorted(results.items()):
+        run.count(ats, "boards")
+        run.count(ats, f"answer {status}")
+        run.count(ats, "found", len(postings))
+        reg.record(ats, board, status, postings)
+        if changes is None:
+            new = postings
+        else:
+            ch = changes.update(ats, board, status, postings, seed_only=seed_only)
+            new = ch.new
+            run.closed += [(ats, board, title, url) for _, title, url in ch.removed
+                           if url and url_key(url) in ledger.applied_urls]
+        run.count(ats, "new", len(new))
+        if key(ats, board) not in listed and not reg.in_industry(ats, board):
+            run.drops["board outside your industry"] += len(new)
+            continue
+        for p in new:
+            reason = flt.why_not(p)
+            if reason == "title" and flt.near_miss(p):
+                run.near.append(p)
+            if not reason:
+                st = ledger.status(p)
+                reason = None if st == "NEW" else st.lower()
+            keys = Ledger._keys(p.company, p.title, p.url)
+            if not reason and (p.key in seen_jobs or not keys.isdisjoint(seen_roles)):
+                reason = "duplicate"
+            if reason:
+                run.drops[reason] += 1
+                continue
+            seen_jobs.add(p.key)
+            seen_roles |= keys
+            run.count(ats, "matched")
+            run.candidates.append(p)
+    return run
+
+
+def check_pay(postings, floor, run):
+    """Full posting text, then the pay gate (pay ranges sit at the end of a posting)."""
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        postings = list(pool.map(fetch_detail, postings))
+    out = []
+    for p in postings:
+        verdict, label = comp.check(p, floor)
+        p.extra.update(comp=verdict, comp_label=label)
+        if verdict == "BELOW_FLOOR":
+            run.drops["below pay floor"] += 1
+        else:
+            out.append(p)
+    return out
+
+
+def run(cfg, dry_run=False, tier=None, log=print):
+    tier = tier_for(tier or cfg["boards"]["tier"])
     state = config.resolve(cfg, cfg["state_dir"])
     ledger = Ledger(state)
     flt = Filter(cfg["search"])
-    boards = set(config.read_boards(cfg))
-    log(f"boards: {len(boards)} in your lists")
+    reg = Registry(cfg, state)
+    own = set(config.read_boards(cfg))
+    watch_list = config.watch_boards(cfg)
+    log(f"boards: {len(own)} in your lists, {len(watch_list)} on the watch list, {len(reg)} in the registry")
 
     # 1. Discovery adds boards, never postings.
-    new_boards, _, exa = discover(cfg, boards, log)
+    new_boards, _, exa = discover(cfg, own, log)
     if cfg["community"]["mindtheproduct"]:
         mtp = community.mindtheproduct(cfg["search"]["max_age_days"])
         found = {(p.ats, p.board) for p in mtp if p.ats in SUPPORTED and p.board and flt.title_ok(p.title)}
         log(f"community: Mind the Product had {len(mtp)} recent jobs on {len(found)} supported boards")
-        new_boards |= {b for b in found if b not in boards}
-    boards |= new_boards
-    stats["boards"] = len(boards)
+        new_boards |= {b for b in found if b not in own}
+    own |= new_boards
+    boards = reg.pick(tier, own, watch_list)
+    log(f"sweep: {len(boards)} boards in the {tier} tier")
 
-    # 2. Sweep every board through its own API.
-    terms = cfg["search"]["workday_terms"]
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        results = list(pool.map(lambda b: (b, list_board(b[0], b[1], terms)), sorted(boards)))
-    postings, silent = [], 0
-    for b, jobs in results:
-        silent += not jobs
-        postings += jobs
-    stats["open jobs"] = len(postings)
-    log(f"sweep: {len(postings)} open jobs on {len(boards) - silent} boards ({silent} empty or not answering)")
+    # 2. Sweep every board through its own API, then keep only what is new since the last run.
+    changes = ChangeLog(state) if cfg["changelog"]["enabled"] else None
+    with state_lock(state):
+        results = sweep(boards, cfg["search"]["workday_terms"], log)
+        r = collect(results, reg, changes, ledger, flt, set(own) | set(watch_list))
+        kept = r.candidates
+        log(f"sweep: {r.total('found')} open jobs, {r.total('new')} new since the last run" if changes else
+            f"sweep: {r.total('found')} open jobs")
+        log(f"filter: kept {len(kept)}; dropped {dict(r.drops)}")
 
-    # 3. Rules: title, age, location. Then never repeat a job or show one already applied to.
-    kept, drops = [], Counter()
-    seen_keys = set()
-    for p in postings:
-        reason = flt.why_not(p)
-        if not reason:
-            st = ledger.status(p)
-            reason = None if st == "NEW" else st.lower()
-        if not reason and p.key in seen_keys:
-            reason = "duplicate"
-        if reason:
-            drops[reason] += 1
-            continue
-        seen_keys.add(p.key)
-        kept.append(p)
-    log("filter: kept %d; dropped %s" % (len(kept), dict(drops)))
-    stats["matched"] = len(kept)
+        cap = cfg["scoring"]["max_candidates"]
+        if len(kept) > cap:
+            kept.sort(key=lambda p: p.posted or "", reverse=True)
+            log(f"filter: {len(kept)} matches is over max_candidates ({cap}); keeping the {cap} newest. "
+                "The rest stay new for the next run.")
+            for p in kept[cap:]:
+                if changes:
+                    changes.forget(p)
+            r.drops["over max_candidates"] += len(kept) - cap
+            kept = kept[:cap]
 
-    cap = cfg["scoring"]["max_candidates"]
-    if len(kept) > cap:
-        kept.sort(key=lambda p: p.posted or "", reverse=True)
-        log(f"filter: {len(kept)} matches is over max_candidates ({cap}); keeping the {cap} newest")
-        kept = kept[:cap]
+        # 3. Pay, then score with Claude and keep the best.
+        survivors = check_pay(kept, cfg["pay"]["floor"], r)
+        scorer = Scorer(cfg, config.read_profile(cfg))
+        ranked = scorer.score(survivors, log)
+        r.drops["profile rules"] += len(survivors) - len(ranked)
+        final = ranked[: cfg["scoring"]["max_results"]]
+        for p in final:
+            r.count(p.ats, "sent")
 
-    # 4. Full posting text, then the pay gate (pay ranges sit at the end of a posting).
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        kept = list(pool.map(fetch_detail, kept))
-    floor = cfg["pay"]["floor"]
-    survivors = []
-    for p in kept:
-        verdict, label = comp.check(p, floor)
-        p.extra.update(comp=verdict, comp_label=label)
-        if verdict == "BELOW_FLOOR":
-            stats["below pay floor"] += 1
-        else:
-            survivors.append(p)
+        stats = {"tier": tier, "boards": len(boards), "open jobs": r.total("found")}
+        if changes:
+            stats["new since last run"] = r.total("new")
+        stats.update({"matched": len(r.candidates), "sent": len(final),
+                      "dropped": digest.counts_line(+r.drops)})
+        if r.closed:
+            stats["applied roles now closed"] = len(r.closed)
+        if scorer.tokens_in:
+            stats["Claude tokens"] = f"{scorer.tokens_in} in / {scorer.tokens_out} out"
+        if exa.calls:
+            stats["Exa cost"] = f"${exa.cost:.3f}"
+        for ats, line in r.system_lines().items():
+            stats[ats] = line
+        for ats, board, title, url in r.closed:
+            log(f"closed: an application's posting left its board: {title} ({ats} {board}) {url}")
 
-    # 5. Score with Claude, keep the best.
-    scorer = Scorer(cfg, config.read_profile(cfg))
-    ranked = scorer.score(survivors, log)
-    stats["dropped by profile rules"] = len(survivors) - len(ranked)
-    final = ranked[: cfg["scoring"]["max_results"]]
-    stats["sent"] = len(final)
-    if scorer.tokens_in:
-        stats["Claude tokens"] = f"{scorer.tokens_in} in / {scorer.tokens_out} out"
-    if exa.calls:
-        stats["Exa cost"] = f"${exa.cost:.3f}"
-
-    # 6. Write, send, remember.
-    md = digest.markdown(final, dict(stats), cfg["scoring"])
-    out_dir = config.resolve(cfg, cfg["digest_dir"])
-    out_dir.mkdir(parents=True, exist_ok=True)
-    today = date.today().isoformat()
-    (out_dir / f"{today}.md").write_text(md, encoding="utf-8")
-    html_body = digest.to_html(md)
-    (out_dir / f"{today}.html").write_text(html_body, encoding="utf-8")
-    log(f"digest: {len(final)} roles written to {out_dir / (today + '.md')}")
-    if dry_run:
-        log("dry run: nothing sent, nothing recorded")
-        return final
-    subject = cfg["notify"]["subject"].format(date=today, count=len(final))
-    if final and notify.send(cfg, subject, md, html_body, log):
-        log(f"notify: sent by {cfg['notify']['method']}")
-    ledger.record_sent(final)
+        # 4. Write, send, remember.
+        near = r.near[: cfg["search"]["near_miss_max"]]
+        md = digest.markdown(final, stats, cfg["scoring"], near)
+        out_dir = config.resolve(cfg, cfg["digest_dir"])
+        out_dir.mkdir(parents=True, exist_ok=True)
+        today = date.today().isoformat()
+        (out_dir / f"{today}.md").write_text(md, encoding="utf-8")
+        html_body = digest.to_html(md)
+        (out_dir / f"{today}.html").write_text(html_body, encoding="utf-8")
+        write_stats(out_dir / f"{today}-stats.json", tier, r)
+        log(f"digest: {len(final)} roles written to {out_dir / (today + '.md')}")
+        if dry_run:
+            log("dry run: nothing sent, nothing recorded (the change log and registry are unchanged)")
+            return final
+        subject = cfg["notify"]["subject"].format(date=today, count=len(final))
+        if final and notify.send(cfg, subject, md, html_body, log):
+            log(f"notify: sent by {cfg['notify']['method']}")
+        ledger.record_sent(final)
+        if changes:
+            changes.save()
+        reg.save()
     if new_boards:
         with (Path(state) / "boards-discovered.txt").open("a", encoding="utf-8") as f:
             f.writelines(f"{a} {b}  # found {today}\n" for a, b in sorted(new_boards))
     return final
+
+
+def write_stats(path, tier, r):
+    path.write_text(json.dumps({"tier": tier, "at": datetime.now().isoformat(timespec="seconds"),
+                                "by_system": r.by_system, "drops": r.drops, "near_misses": len(r.near),
+                                "applied_closed": len(r.closed)}, indent=1, default=dict), encoding="utf-8")
+
+
+__all__ = ["run", "collect", "Locked"]

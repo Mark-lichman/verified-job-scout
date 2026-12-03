@@ -12,7 +12,8 @@ DEFAULTS = {
     "search": {
         # Product management roles by default. Change these two lists for any other job family.
         "title_include": [r"product (manager|management|lead|leader|director|officer)",
-                          r"\b(head|director|vp|vice president|chief|svp|evp)\b.*\bproduct",
+                          # \bproducts?\b, not \bproduct: "Director of Production" is not a product role.
+                          r"\b(head|director|vp|vice president|chief|svp|evp)\b.*\bproducts?\b",
                           r"\b(group|principal|staff|senior|lead) product\b", r"\bcpo\b"],
         "title_exclude": ["marketing", "designer", "analyst", "engineer", "intern", "associate product",
                           "junior", r"\bapm\b", "counsel", "support", "specialist", "reviewer", "sales",
@@ -23,6 +24,12 @@ DEFAULTS = {
         "remote_ok": True,
         "location_exclude": [],
         "max_age_days": 14,
+        # Near misses: senior titles on your boards that missed title_include but carry one of
+        # these hint words. Listed at the end of the digest, unscored. 0 turns the list off.
+        "near_miss_max": 10,
+        "near_miss_senior": [r"\b(chief|head of|vp|vice president|director|principal|staff|lead)\b"],
+        "near_miss_hints": ["platform", "solution", "strateg", "innovation", "general manager", "portfolio",
+                            "roadmap", "offering", "digital", "growth", "monetization"],
     },
     # tier: daily (your lists, the watch list and registry boards tagged with your industry),
     # weekly (daily plus quiet, untagged and erroring registry boards), full (every registry
@@ -54,6 +61,8 @@ DEFAULTS = {
         "blocklist": ["jobgether", "signalfire", "embedding vc", "pear-vc", "leverdemo",
                       "lever implementation training environment"],
     },
+    # Only look at jobs that are new since the last run (state/snapshots/). See changelog.py.
+    "changelog": {"enabled": True},
     "pay": {"floor": 0},
     "discovery": {"enabled": True, "queries": [], "num_results": 10, "find_companies": []},
     "community": {"mindtheproduct": False},
