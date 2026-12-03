@@ -10,6 +10,8 @@ It never applies for you and never contacts an employer.
 
 ## How it works
 
+For a stage-by-stage walkthrough with diagrams, how verification and scoring work, and how to set the scout up for someone else, see [docs/how-it-works.md](docs/how-it-works.md).
+
 ```
 your board lists ──┐
 board registry ────┤
@@ -170,7 +172,7 @@ Claude's "why", "concern" and "lead with" lines are checked before the digest is
 
 ## Credits
 
-The public board lists used by `boards import` come from [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers), released under CC0. Thank you.
+The public board lists used by `boards import` come from [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers), released under CC0. Thank you. Ideas for the skip log, taste review, lookalikes, cooldowns, repost check and near misses came from studying [smallball300/shortlist](https://github.com/smallball300/shortlist), [career-ops-hq/career-ops](https://github.com/career-ops-hq/career-ops) and [matthewprice/JobFinderOS](https://github.com/matthewprice/JobFinderOS). No code was copied. The full list of sources and APIs is in [docs/how-it-works.md](docs/how-it-works.md#sources-and-credits).
 
 ## License
 
