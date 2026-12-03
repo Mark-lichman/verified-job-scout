@@ -63,6 +63,20 @@ DEFAULTS = {
     },
     # Only look at jobs that are new since the last run (state/snapshots/). See changelog.py.
     "changelog": {"enabled": True},
+    # Hold a role when you recently applied to a related one at the same company. Same title
+    # family (PM ladder, or Director and above) within rejected_days of a rejection or
+    # pending_days of a pending application, or company_cap pending applications at one company.
+    # An interview there lifts every hold. Held roles are listed at the end of the digest.
+    "cooldown": {"enabled": True, "rejected_days": 90, "pending_days": 60, "company_cap": 2},
+    # Skips you log with a reason (python -m jobscout skip). A role that asks for something you
+    # skipped twice loses `penalty` points. `python -m jobscout taste --review` proposes at most
+    # max_proposals title_exclude changes; it never changes anything itself.
+    "taste": {"penalty": 15, "max_proposals": 3},
+    # Remove a Claude-written line that states a number found in neither your profile, the
+    # facts file nor the posting. facts: optional extra file, one claim per line.
+    "factcheck": {"enabled": True, "facts": ""},
+    # The watch list grows from companies you pursue (python -m jobscout lookalikes).
+    "lookalikes": {"cap": 80, "seeds_per_run": 5, "research_days": 56, "expire_days": 60},
     "pay": {"floor": 0},
     "discovery": {"enabled": True, "queries": [], "num_results": 10, "find_companies": []},
     "community": {"mindtheproduct": False},
@@ -118,8 +132,13 @@ def read_boards(cfg):
 
 
 def watch_boards(cfg):
-    """The short watch list ([boards] watch), polled often by `python -m jobscout watch`."""
-    return sorted({b for b in map(parse_board_line, cfg["boards"]["watch"]) if b})
+    """The short watch list ([boards] watch plus state/watch-lookalike.txt), polled often by
+    `python -m jobscout watch`."""
+    extra = resolve(cfg, cfg["state_dir"]) / "watch-lookalike.txt"
+    lines = list(cfg["boards"]["watch"])
+    if extra.exists():
+        lines += [l.split("#", 1)[0] for l in extra.read_text(encoding="utf-8").splitlines()]
+    return sorted({b for b in map(parse_board_line, lines) if b})
 
 
 def parse_board_line(line):

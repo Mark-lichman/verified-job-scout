@@ -23,7 +23,7 @@ community boards ──┘                (live by definition)                  
 2. **Sweep.** It asks each board's public API for its open jobs. A job the API lists is open right now. That is the "verified" in the name: **search results only ever add boards to sweep, never postings to report.**
 3. **Change log.** It keeps a snapshot of each board's job IDs and looks only at IDs that are new since the last run. See [Only new jobs](#only-new-jobs-the-change-log).
 4. **Rules.** Title, posting age and location filters run for free before any paid step.
-5. **Memory.** It never repeats a job it already sent, or one in your applied list. A role reposted under a new job ID, or moved to another board, is caught by company and title.
+5. **Memory.** It never repeats a job it already sent, or one in your applied list. A role reposted under a new job ID, or moved to another board, is caught by company and title. A cooldown holds a related role at a company you applied to recently (same title family within 60 days, or 90 after a rejection, and at most 2 pending applications per company). An interview there lifts the hold. Held roles are listed at the end of the digest.
 6. **Pay.** It reads the whole posting, because pay ranges usually sit at the very end, and drops roles whose entire range is below your floor.
 7. **Fit.** One small Claude call per batch scores fit against your `profile.md`, with a one-line reason, a concern and what to lead with.
 8. **Delivery.** It saves the shortlist to `digests/` and can email it by SMTP (for example Gmail) or [Resend](https://resend.com). The end of each shortlist counts what the run found and dropped, by reason and by job system, and lists near misses: senior titles your title rules did not match.
@@ -70,6 +70,10 @@ python -m jobscout run --tier weekly           # also sweep quiet and untagged r
 python -m jobscout watch                       # poll the watch list; alert only on a new role
 python -m jobscout applied add <posting-url>   # you applied: never show this role again
 python -m jobscout applied list
+python -m jobscout skip <posting-url> "<reason>"  # you passed on it: never show it, learn from why
+python -m jobscout taste --review              # what your skips say; proposes at most 3 changes
+python -m jobscout factcheck drafts.txt        # numbers and names in your notes must be on file
+python -m jobscout lookalikes seeds            # companies to find lookalikes for
 python -m jobscout verify <url> [<url> ...]    # is this posting still open?
 python -m jobscout board ashby abridge         # list one board's open jobs
 python -m jobscout boards import <folder>      # add boards from public CSV lists to the registry
@@ -136,6 +140,18 @@ A dry run (`--dry-run`) does not change the snapshots. Set `[changelog] enabled 
 ## Watch list
 
 `python -m jobscout watch` sweeps only the boards in `[boards] watch` and sends an alert through your `[notify]` settings the moment a new role there passes your rules. Right before an alert goes out, each role is checked again: the pay gate, then the same live check `python -m jobscout verify` runs against the employer's own board. A role that is no longer LIVE is dropped, and the alert shows the check time and the pay verdict. It never alerts the same role twice (`state/alerted.tsv`), and alerted roles count as sent, so the daily shortlist does not repeat them. The first look at a watch board saves a starting point and sends nothing: only roles that appear after that are alerted. Schedule it often, for example every 15 minutes with cron or Windows Task Scheduler. Runs share the state files, so a run that starts while another is sweeping exits with code 3 and tries again next time.
+
+### Lookalikes
+
+The watch list can grow from the companies you pursue. `python -m jobscout lookalikes seeds` lists companies where you have an interview, or 2 or more applications in 60 days. Find their competitors and same-investor companies yourself, then run `python -m jobscout lookalikes add "<seed>" "<Company>" ...`. Each name must match a registry board in your industry. No match is reported, never guessed. Entries go to `state/watch-lookalike.txt`, and your own `[boards] watch` is never edited. The whole list is capped at 80 boards, and `lookalikes expire` drops a lookalike with no sent role in 60 days.
+
+## Learning from your skips
+
+`python -m jobscout skip <url> "<reason>"` records a role you passed on, with why. It never comes back, and it starts no cooldown. A word from "requires ..." reasons that shows up in 2 or more skips becomes a concern: a new role that asks for it loses 15 points and says why. It is never dropped. Every other week, run `python -m jobscout taste --review`. It proposes at most 3 `title_exclude` changes, each with the skips behind it and how to undo it. It never changes your config: you make each change yourself.
+
+## Fact check
+
+Claude's "why", "concern" and "lead with" lines are checked before the digest is written. A line that states a number found in neither your profile, the optional `[factcheck] facts` file nor the posting is removed, and the run stats count it. For your own outreach notes, `python -m jobscout factcheck drafts.txt [job-post.txt]` blocks a draft with a number or name that is on no source, a dash, a stock phrase or too many words (300 characters for a LinkedIn connection note). A number that is on file anywhere passes, so the check catches invented figures, not every misuse of a real one.
 
 ## Privacy and fair use
 

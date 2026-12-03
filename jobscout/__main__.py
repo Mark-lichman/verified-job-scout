@@ -2,7 +2,7 @@
 import argparse
 import sys
 
-from . import config, pipeline
+from . import config, factcheck, lookalike, pipeline, taste
 from .ats import SEARCHED, list_board, parse_url, verify
 from .dedup import Ledger
 from .registry import Registry, tier_for
@@ -43,6 +43,27 @@ def main(argv=None):
     add.add_argument("--title", default="")
     add.add_argument("--status", default="applied")
     asub.add_parser("list")
+
+    sk = sub.add_parser("skip", help="you passed on a role: record why, so it never comes back and teaches the filters")
+    sk.add_argument("url")
+    sk.add_argument("reason", help='for example "requires RCM experience" or "onsite 5 days"')
+    sk.add_argument("--company", default="")
+    sk.add_argument("--title", default="")
+
+    t = sub.add_parser("taste", help="what your skips say; --review proposes up to 3 filter changes")
+    t.add_argument("--review", action="store_true")
+
+    fc = sub.add_parser("factcheck", help="check outreach drafts for numbers and names that are not on file")
+    fc.add_argument("drafts", help="a file of drafts, each headed '=== warm | Company' (or connect, cold, followup)")
+    fc.add_argument("sources", nargs="*", help="extra files a draft may quote, such as the job post")
+
+    lk = sub.add_parser("lookalikes", help="grow the watch list from companies you pursue")
+    lsub = lk.add_subparsers(dest="action", required=True)
+    lsub.add_parser("seeds", help="companies due a lookalike search")
+    la = lsub.add_parser("add", help="add the boards of companies like a seed")
+    la.add_argument("seed")
+    la.add_argument("companies", nargs="+")
+    lsub.add_parser("expire", help="drop lookalikes with no sent role in expire_days")
 
     b = sub.add_parser("board", help="list the open jobs on one board, e.g. 'board greenhouse abridge'")
     b.add_argument("ats")
@@ -87,27 +108,69 @@ def main(argv=None):
             bad += verdict != "LIVE"
             print(f"{verdict:<10} {u} :: {detail}")
         return 1 if bad else 0
+    elif args.cmd == "skip":
+        return main_applied(cfg, args.url, args.company, args.title, f"skipped: {args.reason}")
+    elif args.cmd == "taste":
+        ledger = Ledger(config.resolve(cfg, cfg["state_dir"]), cfg.get("cooldown"))
+        print(taste.report(ledger.applied, args.review, cfg["taste"]["max_proposals"]))
+    elif args.cmd == "factcheck":
+        from pathlib import Path
+        read = lambda p: Path(p).read_text(encoding="utf-8") if Path(p).exists() else ""
+        facts = config.resolve(cfg, cfg["factcheck"]["facts"]) if cfg["factcheck"]["facts"] else None
+        state = config.resolve(cfg, cfg["state_dir"])
+        src = factcheck.Sources(config.read_profile(cfg), read(facts) if facts else "",
+                                read(state / "applied.csv"), *[read(s) for s in args.sources])
+        blocked = 0
+        for i, (kind, company, text) in enumerate(factcheck.parse_drafts(read(args.drafts)), 1):
+            why = factcheck.check_draft(kind, text, src)
+            blocked += bool(why)
+            print(f"BLOCK {i} {kind} {company} :: {'; '.join(why)}" if why else f"PASS {i} {kind} {company}")
+        return 1 if blocked else 0
+    elif args.cmd == "lookalikes":
+        state = config.resolve(cfg, cfg["state_dir"])
+        opts = cfg["lookalikes"]
+        ledger = Ledger(state, cfg.get("cooldown"))
+        if args.action == "seeds":
+            print("\n".join(lookalike.seeds(ledger.applied, state, opts)) or "no seeds due")
+        elif args.action == "add":
+            reg = Registry(cfg, state)
+            own = [b for b in map(config.parse_board_line, cfg["boards"]["watch"]) if b]
+            print("\n".join(lookalike.add(args.seed, args.companies, reg, state, own, opts)))
+        else:
+            sent = []
+            if ledger.seen_path.exists():
+                for line in ledger.seen_path.read_text(encoding="utf-8").splitlines():
+                    f = line.split("\t")
+                    if len(f) >= 5:
+                        sent.append((f[1], f[4]))
+            print("\n".join("EXPIRED " + l for l in lookalike.expire(state, sent, opts)) or "nothing expired")
     elif args.cmd == "applied":
-        ledger = Ledger(config.resolve(cfg, cfg["state_dir"]))
         if args.action == "list":
+            ledger = Ledger(config.resolve(cfg, cfg["state_dir"]), cfg.get("cooldown"))
             for row in ledger.applied:
                 print(" | ".join(row.get(k, "") for k in ("date", "company", "title", "status", "url")))
             return 0
-        company, title = args.company, args.title
-        if args.url and not (company and title):
-            ats, board, jid = parse_url(args.url)
-            for p in list_board(ats, board) if ats not in SEARCHED else []:
-                if p.job_id.lower() == jid.lower():
-                    company, title = company or p.company, title or p.title
-        if not (company and title):
-            print("Could not read the company and title from that link. Pass --company and --title.")
-            return 1
-        ledger.add_applied(company, title, args.url, args.status)
-        print(f"recorded: {company} | {title}")
+        return main_applied(cfg, args.url, args.company, args.title, args.status)
     elif args.cmd == "board":
         cfg_terms = cfg["search"]["workday_terms"]
         for p in list_board(args.ats, " ".join(args.board), cfg_terms):
             print(f"{p.posted or '?':<10} | {p.title} | {p.location} | {p.url}")
+    return 0
+
+
+def main_applied(cfg, url, company, title, status):
+    """Record an application or a skip. Reads company and title from the board when not given."""
+    ledger = Ledger(config.resolve(cfg, cfg["state_dir"]), cfg.get("cooldown"))
+    if url and not (company and title):
+        ats, board, jid = parse_url(url)
+        for p in list_board(ats, board) if ats not in SEARCHED else []:
+            if p.job_id.lower() == jid.lower():
+                company, title = company or p.company, title or p.title
+    if not (company and title):
+        print("Could not read the company and title from that link. Pass --company and --title.")
+        return 1
+    ledger.add_applied(company, title, url, status)
+    print(f"recorded: {company} | {title} | {status}")
     return 0
 
 

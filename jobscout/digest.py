@@ -16,7 +16,7 @@ LABELS = {"A": "Tier A: apply today", "B": "Tier B: worth a look", "C": "Tier C:
           "Unscored": "Verified matches (unscored)"}
 
 
-def markdown(postings, stats, sc, near=()):
+def markdown(postings, stats, sc, near=(), held=()):
     today = date.today().isoformat()
     lines = [f"# Job shortlist, {today}", "",
              f"{len(postings)} roles. Every link was open on the employer's own job board when this ran.", ""]
@@ -42,6 +42,15 @@ def markdown(postings, stats, sc, near=()):
         lines += ["## Near misses: senior titles your title rules did not match", "",
                   "Open now, not scored. If one fits, add a phrase from it to title_include.", ""]
         lines += [f"- {p.title} at {p.company} ({p.location}): {p.url}" for p in near] + [""]
+    if held:
+        lines += ["## Held by cooldown", "",
+                  "Open now, not sent: you applied to a related role at the same company recently.", ""]
+        for p in held:
+            by = p.extra.get("held_by") or {}
+            lines.append(f"- {p.title} at {p.company}: held until {p.extra.get('held_until')}, "
+                         f"you applied to {by.get('title', 'a role')} on {by.get('date', '?')} "
+                         f"({by.get('status', '')}): {p.url}")
+        lines.append("")
     lines += ["---", "", "**This run:**", ""]
     lines += [f"- **{k}:** {v}" for k, v in stats.items()] + [""]
     return "\n".join(lines)

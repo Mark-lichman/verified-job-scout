@@ -69,6 +69,35 @@ overrides = "overrides.txt" # optional lines "<ats> <slug> <tag>" that win over 
 # Turn off to look at every open job each run; the sent list still stops repeats.
 enabled = true
 
+[cooldown]
+# Hold a role when you recently applied to a related one at the same company. Title families:
+# the PM ladder, and Director and above. An interview at the company lifts every hold.
+# Statuses in state/applied.csv: "rejected" (or declined, closed), "interview", "skipped".
+# Anything else counts as pending.
+enabled = true
+rejected_days = 90
+pending_days = 60
+company_cap = 2
+
+[taste]
+# Log skips with `python -m jobscout skip <url> "<reason>"`. A role asking for something you
+# skipped twice loses `penalty` points. `taste --review` proposes changes; it never makes them.
+penalty = 15
+max_proposals = 3
+
+[factcheck]
+# Remove a line Claude wrote that states a number found in neither your profile, this file
+# nor the posting. One claim per line; tag rough figures [estimate].
+enabled = true
+facts = ""                  # for example "facts.md"
+
+[lookalikes]
+# `python -m jobscout lookalikes add "<seed>" "<Company>" ...` adds boards to state/watch-lookalike.txt.
+cap = 80                    # whole watch list, yours plus lookalikes
+seeds_per_run = 5
+research_days = 56          # search each seed at most this often
+expire_days = 60            # drop a lookalike with no sent role in this many days
+
 [pay]
 floor = 0                   # yearly base in USD. Postings whose whole stated range is below this are dropped.
 
