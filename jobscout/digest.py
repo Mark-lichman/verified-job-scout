@@ -16,7 +16,7 @@ LABELS = {"A": "Tier A: apply today", "B": "Tier B: worth a look", "C": "Tier C:
           "Unscored": "Verified matches (unscored)"}
 
 
-def markdown(postings, stats, sc):
+def markdown(postings, stats, sc, near=()):
     today = date.today().isoformat()
     lines = [f"# Job shortlist, {today}", "",
              f"{len(postings)} roles. Every link was open on the employer's own job board when this ran.", ""]
@@ -38,8 +38,38 @@ def markdown(postings, stats, sc):
                 if p.extra.get(k):
                     lines.append(f"- **{label}:** {p.extra[k]}")
             lines += [f"- **Apply:** {p.url}", ""]
-    lines += ["---", "", "**This run:** " + ", ".join(f"{k} {v}" for k, v in stats.items()), ""]
+    if near:
+        lines += ["## Near misses: senior titles your title rules did not match", "",
+                  "Open now, not scored. If one fits, add a phrase from it to title_include.", ""]
+        lines += [f"- {p.title} at {p.company} ({p.location}): {p.url}" for p in near] + [""]
+    lines += ["---", "", "**This run:**", ""]
+    lines += [f"- **{k}:** {v}" for k, v in stats.items()] + [""]
     return "\n".join(lines)
+
+
+def alert_markdown(postings):
+    """The watch alert: short, one block per new role."""
+    lines = [f"# New on your watch list, {date.today().isoformat()}", "",
+             f"{len(postings)} new roles. Each was checked LIVE on the employer's own job board and its "
+             "pay was checked against your floor just before this alert.", ""]
+    for p in postings:
+        lines.append(f"### {p.title} at {p.company}")
+        lines.append(f"- **Where:** {p.location}")
+        pay = p.extra.get('comp_label', 'not stated')
+        if p.extra.get('comp'):
+            pay += f" (pay check: {p.extra['comp']})"
+        lines.append(f"- **Pay:** {pay}")
+        if p.extra.get('verified_at'):
+            lines.append(f"- **Verified:** LIVE on the employer's job board at {p.extra['verified_at']}")
+        if p.posted:
+            lines.append(f"- **Posted:** {p.posted}")
+        lines += [f"- **Apply:** {p.url}", ""]
+    return "\n".join(lines)
+
+
+def counts_line(counter):
+    """'title 12, age 3' from a Counter, largest first."""
+    return ", ".join(f"{k} {v}" for k, v in counter.most_common()) or "none"
 
 
 def to_html(md):

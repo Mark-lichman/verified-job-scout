@@ -3,8 +3,10 @@ import argparse
 import sys
 
 from . import config, pipeline
-from .ats import list_board, parse_url, verify
+from .ats import SEARCHED, list_board, parse_url, verify
 from .dedup import Ledger
+from .registry import Registry, tier_for
+from .sweep import Locked
 
 
 def main(argv=None):
@@ -16,6 +18,19 @@ def main(argv=None):
 
     r = sub.add_parser("run", help="build today's shortlist and send it")
     r.add_argument("--dry-run", action="store_true", help="write the digest file only: no email, no state changes")
+    r.add_argument("--tier", choices=["daily", "weekly", "full", "auto"],
+                   help="which boards to sweep (default: [boards] tier in config, normally daily)")
+
+    w = sub.add_parser("watch", help="poll the watch list; alert only when a new role appears")
+    w.add_argument("--dry-run", action="store_true", help="show what would be alerted: no email, no state changes")
+
+    bs = sub.add_parser("boards", help="build and inspect the board registry (state/boards.csv)")
+    bsub = bs.add_subparsers(dest="action", required=True)
+    imp = bsub.add_parser("import", help="add boards from a folder of ats-scrapers CSV lists (name,slug,url)")
+    imp.add_argument("folder", help="e.g. a clone of github.com/kalil0321/ats-scrapers, folder ats-companies")
+    bsub.add_parser("show", help="count registry boards by system and tag")
+    pk = bsub.add_parser("pick", help="list the boards a tier would sweep")
+    pk.add_argument("tier", choices=["daily", "weekly", "full", "watch", "auto"])
 
     v = sub.add_parser("verify", help="check whether posting links are open right now")
     v.add_argument("urls", nargs="+")
@@ -37,7 +52,34 @@ def main(argv=None):
     cfg = config.load(args.config)
 
     if args.cmd == "run":
-        pipeline.run(cfg, dry_run=args.dry_run)
+        try:
+            pipeline.run(cfg, dry_run=args.dry_run, tier=args.tier)
+        except Locked as e:
+            print(f"skipped: {e}")
+            return 3
+    elif args.cmd == "watch":
+        try:
+            pipeline.watch(cfg, dry_run=args.dry_run)
+        except Locked as e:
+            print(f"skipped: {e}")
+            return 3
+    elif args.cmd == "boards":
+        reg = Registry(cfg, config.resolve(cfg, cfg["state_dir"]))
+        if args.action == "import":
+            added = reg.import_lists(args.folder)
+            reg.save()
+            print(f"registry: {added} boards added, {len(reg)} in {reg.path}")
+            if not added:
+                print("No boards added. Point at the folder that holds ats_<system>.csv files.")
+        elif args.action == "show":
+            for ats, tags in sorted(reg.counts().items()):
+                print(f"{ats:<16} " + ", ".join(f"{t} {n}" for t, n in sorted(tags.items(), key=lambda x: -x[1])))
+            print(f"{len(reg)} boards in {reg.path}")
+        else:
+            boards = reg.pick(tier_for(args.tier), config.read_boards(cfg), config.watch_boards(cfg))
+            for a, b in boards:
+                print(f"{a} {b}")
+            print(f"# {len(boards)} boards", file=sys.stderr)
     elif args.cmd == "verify":
         bad = 0
         for u in args.urls:
@@ -54,7 +96,7 @@ def main(argv=None):
         company, title = args.company, args.title
         if args.url and not (company and title):
             ats, board, jid = parse_url(args.url)
-            for p in list_board(ats, board) if ats != "workday" else []:
+            for p in list_board(ats, board) if ats not in SEARCHED else []:
                 if p.job_id.lower() == jid.lower():
                     company, title = company or p.company, title or p.title
         if not (company and title):

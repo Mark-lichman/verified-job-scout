@@ -8,11 +8,18 @@ digest_dir = "digests"      # a copy of every shortlist, as Markdown and HTML
 [search]
 # Title rules are regular expressions, matched without case. A title must match one
 # include rule and no exclude rule. The defaults target product management roles.
-# title_include = ["product (manager|management|lead|leader|director|officer)", "\\b(head|director|vp|vice president|chief)\\b.*\\bproduct"]
+# End a word with \\b: "\\bproduct" alone also matches "Production Technician".
+# title_include = ["product (manager|management|lead|leader|director|officer)", "\\b(head|director|vp|vice president|chief)\\b.*\\bproducts?\\b"]
 # title_exclude = ["marketing", "designer", "analyst", "engineer", "intern", "sales"]
 
-# Workday boards have no "list everything" call, so they are searched with these terms.
+# Workday and iCIMS boards have no "list everything" call, so they are searched with these terms.
 # workday_terms = ["product manager", "director product", "head of product"]
+
+# Near misses: senior titles on your boards that missed title_include but contain a hint word.
+# They are listed, unscored, at the end of the digest so you can widen your title rules.
+# near_miss_max = 10        # 0 turns the list off
+# near_miss_senior = ["\\b(chief|head of|vp|vice president|director|principal|staff|lead)\\b"]
+# near_miss_hints = ["platform", "solution", "strateg", "innovation", "general manager", "portfolio"]
 
 # Places you would work. Empty means anywhere. Remote roles pass if remote_ok is true.
 location_include = ["San Francisco", "Bay Area", "Oakland", "San Jose", "Palo Alto", "Menlo Park"]
@@ -27,7 +34,40 @@ extra = [                   # your own boards, one per line: "<ats> <slug>"
   # "greenhouse abridge",
   # "ashby ramp",
   # "workday abbott.wd5.myworkdayjobs.com AbbottCareers",
+  # "smartrecruiters SomeCompany",
+  # "teamtailor somecompany",          # or the full host, e.g. somecompany.teamtailor.com
+  # "icims careers-somecompany.icims.com",
 ]
+# A short list of boards you care most about. `python -m jobscout watch` polls only these and
+# alerts you (through [notify]) the moment a new role appears. Same "<ats> <slug>" format.
+watch = []
+# Which boards `run` sweeps: daily (your lists, the watch list and registry boards tagged with
+# your industry), weekly (plus quiet, untagged and erroring registry boards), full (every
+# registry board), or auto (full on the 1st, weekly on Sundays, daily otherwise).
+tier = "daily"
+
+[registry]
+# The board registry (state/boards.csv) is optional. Fill it from public board lists with
+#   python -m jobscout boards import <folder with ats_<system>.csv files>
+# e.g. the ats-companies folder of https://github.com/kalil0321/ats-scrapers (CC0).
+industry = "health"         # the tag for boards in your field. "" treats every board as yours.
+only_industry_boards = true # report roles only from your lists, the watch list and boards with that tag
+overrides = "overrides.txt" # optional lines "<ats> <slug> <tag>" that win over the tagger
+# The tagger counts jobs whose title, department or text match text_keywords. A board gets your
+# industry tag when min_hits jobs match (or min_share of them), or when its name matches
+# name_keywords and at least one job matches. The defaults are for health care; for another
+# field, replace both lists, for example:
+# name_keywords = ["energy", "solar", "power", "grid", "battery"]
+# text_keywords = ["\\b(renewables?|solar|wind farm|grid|utilit(y|ies)|battery storage|decarboni[sz]ation)\\b"]
+# min_hits = 3
+# min_share = 0.25
+# Boards that repost other employers' jobs, talent networks and test boards: never swept.
+# blocklist = ["jobgether", "signalfire", "embedding vc", "pear-vc", "leverdemo"]
+
+[changelog]
+# Look only at jobs whose IDs are new since the last run on each board (state/snapshots/).
+# Turn off to look at every open job each run; the sent list still stops repeats.
+enabled = true
 
 [pay]
 floor = 0                   # yearly base in USD. Postings whose whole stated range is below this are dropped.
@@ -62,3 +102,4 @@ from = ""                   # sender; for Gmail SMTP use your own address
 # smtp_host = "smtp.gmail.com"   # password comes from the SMTP_PASSWORD environment variable
 # smtp_port = 587
 subject = "Job shortlist for {date}: {count} roles"
+watch_subject = "New on your watch list: {first}{more}"   # the `watch` alert

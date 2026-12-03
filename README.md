@@ -4,7 +4,7 @@ A daily shortlist of jobs that fit you, where **every link is open on the employ
 
 Job boards and search engines keep showing roles that closed weeks ago. In one early test of the tool this grew from, 8 of 15 links in a "fresh" shortlist were already dead. Greenhouse and Ashby even answer a closed job's page with a normal-looking page, so you only find out after you start the application.
 
-This tool skips all that. It reads open jobs straight from each employer's applicant tracking system (the ATS: Greenhouse, Ashby, Lever, Workable and Workday), filters them by your rules, drops anything you already saw or applied to, checks the pay range against your floor, and has Claude score what is left against your profile. Then it emails you the short list.
+This tool skips all that. It reads open jobs straight from each employer's applicant tracking system (the ATS: Greenhouse, Ashby, Lever, Workable, Workday, SmartRecruiters, Rippling, Teamtailor, Paylocity and iCIMS), keeps only the jobs that are new since the last run, filters them by your rules, drops anything you already saw or applied to (even when it comes back under a new job ID), checks the pay range against your floor, and has Claude score what is left against your profile. Then it emails you the short list.
 
 It never applies for you and never contacts an employer.
 
@@ -12,19 +12,21 @@ It never applies for you and never contacts an employer.
 
 ```
 your board lists ──┐
-Exa search ────────┼─> boards ─> sweep each board's API ─> title, age and location rules
-community boards ──┘                (live by definition)            │
-                                                                     v
-          email <─ shortlist <─ Claude scores fit <─ pay floor <─ already seen or applied?
+board registry ────┤
+Exa search ────────┼─> boards ─> sweep each board's API ─> new since last run? ─> title, age, location
+community boards ──┘                (live by definition)                                │
+                                                                                        v
+          email <─ shortlist <─ Claude scores fit <─ pay floor <─ already seen or applied, or a repost?
 ```
 
-1. **Boards.** It starts from board lists in `boards/` (the starter list has about 640 health and health-tech employers, each checked live on 2026-11-02), plus your own. Optional [Exa](https://exa.ai) searches find boards your lists miss and save them for later runs.
+1. **Boards.** It starts from board lists in `boards/` (the starter list has about 640 health and health-tech employers, each checked live on 2026-11-02), plus your own. An optional [board registry](#sweep-thousands-of-boards) adds thousands more from public lists. Optional [Exa](https://exa.ai) searches find boards your lists miss and save them for later runs.
 2. **Sweep.** It asks each board's public API for its open jobs. A job the API lists is open right now. That is the "verified" in the name: **search results only ever add boards to sweep, never postings to report.**
-3. **Rules.** Title, posting age and location filters run for free before any paid step.
-4. **Memory.** It never repeats a job it already sent, or one in your applied list.
-5. **Pay.** It reads the whole posting, because pay ranges usually sit at the very end, and drops roles whose entire range is below your floor.
-6. **Fit.** One small Claude call per batch scores fit against your `profile.md`, with a one-line reason, a concern and what to lead with.
-7. **Delivery.** It saves the shortlist to `digests/` and can email it by SMTP (for example Gmail) or [Resend](https://resend.com).
+3. **Change log.** It keeps a snapshot of each board's job IDs and looks only at IDs that are new since the last run. See [Only new jobs](#only-new-jobs-the-change-log).
+4. **Rules.** Title, posting age and location filters run for free before any paid step.
+5. **Memory.** It never repeats a job it already sent, or one in your applied list. A role reposted under a new job ID, or moved to another board, is caught by company and title.
+6. **Pay.** It reads the whole posting, because pay ranges usually sit at the very end, and drops roles whose entire range is below your floor.
+7. **Fit.** One small Claude call per batch scores fit against your `profile.md`, with a one-line reason, a concern and what to lead with.
+8. **Delivery.** It saves the shortlist to `digests/` and can email it by SMTP (for example Gmail) or [Resend](https://resend.com). The end of each shortlist counts what the run found and dropped, by reason and by job system, and lists near misses: senior titles your title rules did not match.
 
 ## Quick start
 
@@ -58,16 +60,21 @@ Set them as environment variables, then run `python -m jobscout run`.
    - For Gmail: `SMTP_USER` (your address) and `SMTP_PASSWORD` (a Google [app password](https://myaccount.google.com/apppasswords)), with `method = "smtp"` in your config
 3. Open the **Actions** tab, choose **daily shortlist** and click **Run workflow** to test it.
 
-It then runs every morning. Your profile and settings stay in secrets, never in the code, and the record of sent jobs persists between runs in the Actions cache.
+It then runs every morning. Your profile and settings stay in secrets, never in the code, and the record of sent jobs and the change log persist between runs in the Actions cache. To use the board registry there, set the repository variable `JOBSCOUT_IMPORT_BOARDS` to `true`: each run then imports the public board lists before it sweeps.
 
 ## Everyday commands
 
 ```bash
 python -m jobscout run                         # build and send today's shortlist
+python -m jobscout run --tier weekly           # also sweep quiet and untagged registry boards
+python -m jobscout watch                       # poll the watch list; alert only on a new role
 python -m jobscout applied add <posting-url>   # you applied: never show this role again
 python -m jobscout applied list
 python -m jobscout verify <url> [<url> ...]    # is this posting still open?
-python -m jobscout board greenhouse abridge    # list one board's open jobs
+python -m jobscout board ashby abridge         # list one board's open jobs
+python -m jobscout boards import <folder>      # add boards from public CSV lists to the registry
+python -m jobscout boards show                 # registry boards by job system and tag
+python -m jobscout boards pick daily           # the boards a tier would sweep
 ```
 
 `state/applied.csv` is a plain spreadsheet file: date, company, title, url, status. You can also edit it by hand.
@@ -77,14 +84,58 @@ python -m jobscout board greenhouse abridge    # list one board's open jobs
 Each line in a board list is `<ats> <board>`:
 
 ```
-greenhouse abridge
-ashby ramp
+ashby abridge
 lever kariusdx
 workable some-company
 workday abbott.wd5.myworkdayjobs.com AbbottCareers
+smartrecruiters SomeCompany
+rippling some-company
+teamtailor some-company
+paylocity 1a2b3c4d-0000-4000-8000-123456789abc
+icims careers-some-company.icims.com
 ```
 
-The board name is the part of the employer's jobs URL right after the ATS domain, for example `jobs.ashbyhq.com/ramp`. Add your own under `[boards] extra` in `config.toml`, or add a new file in `boards/` and name it in `[boards] lists`. Pull requests with new board lists for other industries are welcome.
+The board name is the part of the employer's jobs URL right after the ATS domain, for example `jobs.ashbyhq.com/ramp`, `jobs.smartrecruiters.com/SomeCompany` or `ats.rippling.com/some-company`. Workday takes the host and the site name. Teamtailor and iCIMS take the host (a bare name becomes `<name>.teamtailor.com` or `careers-<name>.icims.com`). Paylocity takes the ID in `recruiting.paylocity.com/Recruiting/Jobs/All/<id>`. Names with spaces are fine. Add your own under `[boards] extra` in `config.toml`, or add a new file in `boards/` and name it in `[boards] lists`. Pull requests with new board lists for other industries are welcome.
+
+## Sweep thousands of boards
+
+Hand-kept lists miss employers. The board registry (`state/boards.csv`) can hold every public board in the [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers) lists, about 56,000 boards across the ten supported systems:
+
+```bash
+git clone --depth 1 https://github.com/kalil0321/ats-scrapers
+python -m jobscout boards import ats-scrapers/ats-companies
+```
+
+Import is free and adds only boards the registry does not have yet, so you can repeat it to pick up new boards. The CSV lists stay on your computer; they are not part of this repository.
+
+A cheap tagger decides which boards are in your field. It needs no AI: it counts how many of a board's jobs mention words from `text_keywords` in `[registry]`, and also looks at the company name. The defaults are for health care; for another field, set `industry` and both keyword lists. At import only the company name is known, so the tag is a first guess that every sweep refreshes from the board's own jobs. Boards in `boards/` lists, `[boards] extra` and the watch list always count as yours. `overrides.txt` (lines `<ats> <slug> <tag>`) fixes boards the tagger gets wrong, and a blocklist skips job aggregators, talent networks and test boards that sit on real ATS accounts.
+
+The tier says which boards a run sweeps:
+
+| Tier | Boards | When |
+|---|---|---|
+| `daily` | your lists, the watch list, registry boards tagged with your industry | every day |
+| `weekly` | daily, plus registry boards that are quiet (no open jobs), untagged or not answering | once a week, so tags stay fresh |
+| `full` | every registry board | once a month |
+| `auto` | full on the 1st, weekly on Sundays, daily otherwise | set `tier = "auto"` and run daily |
+
+Boards that answered 404 are skipped except in `full`. In `weekly` and `full`, Workday tenants are swept only when tagged or named like your field: Workday allows about one request at a time, so all of its tenants would take many hours. Each system has its own limit on parallel requests (Greenhouse 6, Paylocity 2 with a pause, Workday 1 with a pause), learned from sweeps that got rate limited. A full sweep of the Ashby, Lever and Greenhouse boards (about 14,000) took under 10 minutes and about 2 GB of data, with no AI tokens.
+
+## Only new jobs: the change log
+
+Each run saves the job IDs it saw on every board (`state/snapshots/`), and the next run looks only at IDs that are new. Rules, from comparing two big sweeps ten minutes apart:
+
+- **Compare IDs, never dates.** Ashby resets a job's date when it is republished.
+- **A rate limit or network error is not an empty board.** The board keeps its last snapshot, so its jobs do not come back as new when it answers again.
+- **A job is removed only after it is missing from 2 sweeps in a row.** Boards drop and re-add jobs between calls, and a job that comes back inside that window is not new.
+- **The first look at a board reports its jobs** like any run, with the usual age limit, so new boards in your lists still show up.
+- If a run has more matches than `max_candidates`, the extra ones stay new for the next run.
+
+A dry run (`--dry-run`) does not change the snapshots. Set `[changelog] enabled = false` to look at every open job each run, as before; the sent list still stops repeats. When a job you applied to leaves its board, the run log says so.
+
+## Watch list
+
+`python -m jobscout watch` sweeps only the boards in `[boards] watch` and sends an alert through your `[notify]` settings the moment a new role there passes your rules. Right before an alert goes out, each role is checked again: the pay gate, then the same live check `python -m jobscout verify` runs against the employer's own board. A role that is no longer LIVE is dropped, and the alert shows the check time and the pay verdict. It never alerts the same role twice (`state/alerted.tsv`), and alerted roles count as sent, so the daily shortlist does not repeat them. The first look at a watch board saves a starting point and sends nothing: only roles that appear after that are alerted. Schedule it often, for example every 15 minutes with cron or Windows Task Scheduler. Runs share the state files, so a run that starts while another is sweeping exits with code 3 and tries again next time.
 
 ## Privacy and fair use
 
@@ -94,9 +145,16 @@ The board name is the part of the employer's jobs URL right after the ATS domain
 
 ## Limits
 
-- Only the five ATS systems above are supported. Employers on iCIMS, Taleo, SuccessFactors, Jobvite and others are not swept yet.
-- Workday has no "list all jobs" call, so it is searched with the terms in `workday_terms`.
+- Only the ten ATS systems above are supported. Employers on Taleo, SuccessFactors, Jobvite, BambooHR and others are not swept yet.
+- Workday and iCIMS have no "list all jobs" call, so they are searched with the terms in `workday_terms`. Their snapshots hold only the jobs those searches return.
+- Rippling, Workday and some iCIMS boards give no posting date, so the age limit cannot apply there; the change log still says which jobs are new.
+- Teamtailor boards on a company's own domain link to that domain, so `verify` cannot check those links.
+- The repost check treats two real openings with the same title at one company as one role.
 - Scores are only as good as your profile. Write it plainly, with facts.
+
+## Credits
+
+The public board lists used by `boards import` come from [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers), released under CC0. Thank you.
 
 ## License
 

@@ -9,3 +9,8 @@ digests/
 __pycache__/
 *.pyc
 .venv/
+
+# Board lists downloaded for `python -m jobscout boards import` (keep them out of git)
+ats-companies/
+ats-scrapers/
+overrides.txt

@@ -12,7 +12,8 @@ DEFAULTS = {
     "search": {
         # Product management roles by default. Change these two lists for any other job family.
         "title_include": [r"product (manager|management|lead|leader|director|officer)",
-                          r"\b(head|director|vp|vice president|chief|svp|evp)\b.*\bproduct",
+                          # \bproducts?\b, not \bproduct: "Director of Production" is not a product role.
+                          r"\b(head|director|vp|vice president|chief|svp|evp)\b.*\bproducts?\b",
                           r"\b(group|principal|staff|senior|lead) product\b", r"\bcpo\b"],
         "title_exclude": ["marketing", "designer", "analyst", "engineer", "intern", "associate product",
                           "junior", r"\bapm\b", "counsel", "support", "specialist", "reviewer", "sales",
@@ -23,15 +24,53 @@ DEFAULTS = {
         "remote_ok": True,
         "location_exclude": [],
         "max_age_days": 14,
+        # Near misses: senior titles on your boards that missed title_include but carry one of
+        # these hint words. Listed at the end of the digest, unscored. 0 turns the list off.
+        "near_miss_max": 10,
+        "near_miss_senior": [r"\b(chief|head of|vp|vice president|director|principal|staff|lead)\b"],
+        "near_miss_hints": ["platform", "solution", "strateg", "innovation", "general manager", "portfolio",
+                            "roadmap", "offering", "digital", "growth", "monetization"],
     },
-    "boards": {"lists": ["health"], "extra": []},
+    # tier: daily (your lists, the watch list and registry boards tagged with your industry),
+    # weekly (daily plus quiet, untagged and erroring registry boards), full (every registry
+    # board), auto (full on the 1st of the month, weekly on Sundays, daily otherwise).
+    "boards": {"lists": ["health"], "extra": [], "watch": [], "tier": "daily"},
+    # The board registry (state/boards.csv) is built by `python -m jobscout boards import <dir>`
+    # from public board lists, and updated by every run.
+    "registry": {
+        "file": "boards.csv",          # in state_dir
+        "overrides": "overrides.txt",  # "<ats> <slug> <tag>" lines that win over the tagger
+        "industry": "health",          # the tag for boards in your field; "" counts every board in
+        "only_industry_boards": True,  # report roles only from your lists, the watch list and boards with that tag
+        # Cheap tagger. A board is tagged when min_hits of its jobs (or min_share of them) match
+        # text_keywords, or when its name matches name_keywords and at least one job does.
+        # The defaults are for health care; replace both lists for another field.
+        "name_keywords": [r"health", r"care\b", r"medic", r"clinic", r"patient", r"pharm", r"thera", r"dental",
+                          r"nurse", r"hospital", r"onco", r"cardio", r"neuro", r"genom", r"ortho", r"derm",
+                          r"surg", r"wellness", r"telehealth", r"rx\b", r"\bmd\b", r"dx\b", r"bio(?!n)"],
+        "text_keywords": [r"\b(health ?care|healthtech|health plans?|health systems?|clinical|clinicians?|patients?"
+                          r"|medical|medicine|nurses?|nursing|physicians?|pharmacy|pharmacists?|hospitals?"
+                          r"|care (?:coordinat|manag|navigat|team|deliver)|behavioral health|hipaa|ehr|emr"
+                          r"|payers?|payors?|medicare|medicaid|revenue cycle|credentialing|prior auth"
+                          r"|utilization management|telehealth|value-based|diagnostics?|radiology|oncology"
+                          r"|provider (?:network|data|enrollment)|life sciences|biotech|pharma(?:ceutical)?)\b"],
+        "min_hits": 3,
+        "min_share": 0.25,
+        # Boards that repost other companies' jobs, talent networks and test boards. Matched
+        # against the board's name or slug, without case. Never swept, never reported.
+        "blocklist": ["jobgether", "signalfire", "embedding vc", "pear-vc", "leverdemo",
+                      "lever implementation training environment"],
+    },
+    # Only look at jobs that are new since the last run (state/snapshots/). See changelog.py.
+    "changelog": {"enabled": True},
     "pay": {"floor": 0},
     "discovery": {"enabled": True, "queries": [], "num_results": 10, "find_companies": []},
     "community": {"mindtheproduct": False},
     "scoring": {"model": "claude-haiku-5-5", "max_candidates": 40, "max_results": 15,
                 "tier_a": 70, "tier_b": 55, "batch_size": 8},
     "notify": {"method": "file", "to": "", "from": "", "smtp_host": "smtp.gmail.com", "smtp_port": 587,
-               "subject": "Job shortlist for {date}: {count} roles"},
+               "subject": "Job shortlist for {date}: {count} roles",
+               "watch_subject": "New on your watch list: {first}{more}"},
 }
 
 
@@ -72,10 +111,21 @@ def read_boards(cfg):
             lines += f.read_text(encoding="utf-8").splitlines()
     lines += cfg["boards"]["extra"]
     for line in lines:
-        line = line.split("#")[0].strip()
-        if not line:
-            continue
-        ats, *rest = line.split()
-        if rest:
-            boards.add((ats.lower(), " ".join(rest)))
+        b = parse_board_line(line)
+        if b:
+            boards.add(b)
     return sorted(boards)
+
+
+def watch_boards(cfg):
+    """The short watch list ([boards] watch), polled often by `python -m jobscout watch`."""
+    return sorted({b for b in map(parse_board_line, cfg["boards"]["watch"]) if b})
+
+
+def parse_board_line(line):
+    """'<ats> <board>' -> (ats, board), or None for blank and comment lines."""
+    line = line.split("#")[0].strip()
+    if not line:
+        return None
+    ats, *rest = line.split()
+    return (ats.lower(), " ".join(rest)) if rest else None
