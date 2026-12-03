@@ -21,6 +21,9 @@ def main(argv=None):
     r.add_argument("--tier", choices=["daily", "weekly", "full", "auto"],
                    help="which boards to sweep (default: [boards] tier in config, normally daily)")
 
+    w = sub.add_parser("watch", help="poll the watch list; alert only when a new role appears")
+    w.add_argument("--dry-run", action="store_true", help="show what would be alerted: no email, no state changes")
+
     bs = sub.add_parser("boards", help="build and inspect the board registry (state/boards.csv)")
     bsub = bs.add_subparsers(dest="action", required=True)
     imp = bsub.add_parser("import", help="add boards from a folder of ats-scrapers CSV lists (name,slug,url)")
@@ -51,6 +54,12 @@ def main(argv=None):
     if args.cmd == "run":
         try:
             pipeline.run(cfg, dry_run=args.dry_run, tier=args.tier)
+        except Locked as e:
+            print(f"skipped: {e}")
+            return 3
+    elif args.cmd == "watch":
+        try:
+            pipeline.watch(cfg, dry_run=args.dry_run)
         except Locked as e:
             print(f"skipped: {e}")
             return 3

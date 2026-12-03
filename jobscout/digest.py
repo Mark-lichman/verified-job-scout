@@ -47,6 +47,20 @@ def markdown(postings, stats, sc, near=()):
     return "\n".join(lines)
 
 
+def alert_markdown(postings):
+    """The watch alert: short, one block per new role."""
+    lines = [f"# New on your watch list, {date.today().isoformat()}", "",
+             f"{len(postings)} new roles. Each was open on the employer's own job board a moment ago.", ""]
+    for p in postings:
+        lines.append(f"### {p.title} at {p.company}")
+        lines.append(f"- **Where:** {p.location}")
+        lines.append(f"- **Pay:** {p.extra.get('comp_label', 'not stated')}")
+        if p.posted:
+            lines.append(f"- **Posted:** {p.posted}")
+        lines += [f"- **Apply:** {p.url}", ""]
+    return "\n".join(lines)
+
+
 def counts_line(counter):
     """'title 12, age 3' from a Counter, largest first."""
     return ", ".join(f"{k} {v}" for k, v in counter.most_common()) or "none"

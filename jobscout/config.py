@@ -69,7 +69,8 @@ DEFAULTS = {
     "scoring": {"model": "claude-haiku-5-5", "max_candidates": 40, "max_results": 15,
                 "tier_a": 70, "tier_b": 55, "batch_size": 8},
     "notify": {"method": "file", "to": "", "from": "", "smtp_host": "smtp.gmail.com", "smtp_port": 587,
-               "subject": "Job shortlist for {date}: {count} roles"},
+               "subject": "Job shortlist for {date}: {count} roles",
+               "watch_subject": "New on your watch list: {first}{more}"},
 }
 
 

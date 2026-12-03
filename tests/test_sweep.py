@@ -169,5 +169,48 @@ class Industry(unittest.TestCase):
         self.assertEqual(r.drops["board outside your industry"], 1)
 
 
+class Watch(Base):
+    def watch_cfg(self):
+        return make_cfg(self.tmp, boards={"extra": [], "watch": ["ashby acmehealth"]})
+
+    def watch_once(self, status, jobs):
+        self.responses.append((status, jobs))
+        sent = []
+        with mock.patch.object(pipeline.notify, "send", lambda cfg, subj, md, html, log: sent.append(subj) or True):
+            out = pipeline.watch(self.watch_cfg(), log=lambda *a: None)
+        return self.ids(out), sent
+
+    def test_first_look_seeds_silently(self):
+        self.assertEqual(self.watch_once(200, [job("a")]), ([], []))
+
+    def test_alerts_new_role_once(self):
+        self.watch_once(200, [job("a")])
+        ids, sent = self.watch_once(200, [job("a"), job("b", title="Head of Product")])
+        self.assertEqual(ids, ["b"])
+        self.assertEqual(sent, ["New on your watch list: Head of Product at Acme Health"])
+        self.assertEqual(self.watch_once(200, [job("a"), job("b", title="Head of Product")]), ([], []))
+
+    def test_never_resend_even_after_flicker(self):
+        self.watch_once(200, [job("a")])
+        self.watch_once(200, [job("a"), job("b", title="Head of Product")])
+        self.watch_once(200, [job("a")])
+        self.watch_once(200, [job("a")])  # b removed after two misses
+        self.assertEqual(self.watch_once(200, [job("a"), job("b", title="Head of Product")]), ([], []))
+
+    def test_failed_send_retries(self):
+        self.watch_once(200, [job("a")])
+        self.responses.append((200, [job("a"), job("b", title="Head of Product")]))
+        with mock.patch.object(pipeline.notify, "send", lambda *a: False):
+            pipeline.watch(self.watch_cfg(), log=lambda *a: None)
+        self.assertEqual(self.watch_once(200, [job("a"), job("b", title="Head of Product")])[0], ["b"])
+
+    def test_alerted_roles_do_not_reach_the_daily_digest(self):
+        self.watch_once(200, [job("a")])
+        self.watch_once(200, [job("a"), job("b", title="Head of Product")])
+        cfg = make_cfg(self.tmp, boards={"extra": ["ashby otherboard"], "watch": []})
+        # The same role reposted on another board under a new ID: the repost check catches it.
+        self.assertEqual(self.run_once(200, [job("c", title="Head of Product", board="otherboard")], cfg), [])
+
+
 if __name__ == "__main__":
     unittest.main()

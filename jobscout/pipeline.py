@@ -66,6 +66,8 @@ def collect(results, reg, changes, ledger, flt, listed, seed_only=False):
         else:
             ch = changes.update(ats, board, status, postings, seed_only=seed_only)
             new = ch.new
+            if ch.first and seed_only and status == 200:
+                run.count(ats, "seeded")
             run.closed += [(ats, board, title, url) for _, title, url in ch.removed
                            if url and url_key(url) in ledger.applied_urls]
         run.count(ats, "new", len(new))
@@ -109,6 +111,8 @@ def check_pay(postings, floor, run):
 
 def run(cfg, dry_run=False, tier=None, log=print):
     tier = tier_for(tier or cfg["boards"]["tier"])
+    if tier == "watch":
+        return watch(cfg, dry_run, log)
     state = config.resolve(cfg, cfg["state_dir"])
     ledger = Ledger(state)
     flt = Filter(cfg["search"])
@@ -207,4 +211,67 @@ def write_stats(path, tier, r):
                                 "applied_closed": len(r.closed)}, indent=1, default=dict), encoding="utf-8")
 
 
-__all__ = ["run", "collect", "Locked"]
+def read_alerted(path):
+    if not path.exists():
+        return set()
+    return {line.split("\t")[0] for line in path.read_text(encoding="utf-8").splitlines() if line.strip()}
+
+
+def watch(cfg, dry_run=False, log=print):
+    """Poll the watch list and alert only when a NEW role appears. Run it often (every 15
+    minutes is fine for a short list). The first look at a board saves a starting point and
+    sends nothing. A role is never alerted twice (state/alerted.tsv), and alerted roles are
+    recorded as sent, so the daily shortlist does not repeat them."""
+    boards = config.watch_boards(cfg)
+    if not boards:
+        log("watch: no boards in [boards] watch, nothing to do")
+        return []
+    state = config.resolve(cfg, cfg["state_dir"])
+    ledger = Ledger(state)
+    reg = Registry(cfg, state)
+    changes = ChangeLog(state)
+    alerted_path = Path(state) / "alerted.tsv"
+    alerted = read_alerted(alerted_path)
+    with state_lock(state):
+        results = sweep(boards, cfg["search"]["workday_terms"], log)
+        r = collect(results, reg, changes, ledger, Filter(cfg["search"]), boards, seed_only=True)
+        fresh = []
+        for p in r.candidates:
+            if url_key(p.url) in alerted:
+                r.drops["already alerted"] += 1
+            else:
+                fresh.append(p)
+        fresh = check_pay(fresh, cfg["pay"]["floor"], r)
+        seeded = r.total("seeded")
+        log(f"watch: {len(boards)} boards, {r.total('new')} new jobs, {len(fresh)} to alert; dropped {dict(r.drops)}"
+            + (f"; first look at {seeded} boards saved as a starting point, no alert" if seeded else ""))
+        if dry_run:
+            log("dry run: nothing sent, nothing recorded")
+            return fresh
+        sent = True
+        if fresh:
+            md = digest.alert_markdown(fresh)
+            out_dir = config.resolve(cfg, cfg["digest_dir"])
+            out_dir.mkdir(parents=True, exist_ok=True)
+            with (out_dir / f"watch-{date.today().isoformat()}.md").open("a", encoding="utf-8") as f:
+                f.write(md + "\n")
+            first = f"{fresh[0].title} at {fresh[0].company}"
+            more = f" and {len(fresh) - 1} more" if len(fresh) > 1 else ""
+            subject = cfg["notify"]["watch_subject"].format(first=first, more=more, count=len(fresh))
+            sent = notify.send(cfg, subject, md, digest.to_html(md), log)
+            if sent:
+                stamp = datetime.now().isoformat(timespec="minutes")
+                with alerted_path.open("a", encoding="utf-8") as f:
+                    for p in fresh:
+                        f.write("\t".join([url_key(p.url), stamp, p.company, p.title, p.url]).replace("\n", " ") + "\n")
+                ledger.record_sent(fresh)
+                log(f"watch: alerted {len(fresh)} new roles by {cfg['notify']['method']}")
+        if sent:
+            changes.save()
+            reg.save()
+        else:
+            log("watch: the alert was not sent; the change log is unchanged so the next run tries again")
+    return fresh
+
+
+__all__ = ["run", "watch", "collect", "Locked"]
