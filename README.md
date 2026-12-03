@@ -135,7 +135,7 @@ A dry run (`--dry-run`) does not change the snapshots. Set `[changelog] enabled 
 
 ## Watch list
 
-`python -m jobscout watch` sweeps only the boards in `[boards] watch` and sends an alert through your `[notify]` settings the moment a new role there passes your rules. It never alerts the same role twice (`state/alerted.tsv`), and alerted roles count as sent, so the daily shortlist does not repeat them. The first look at a watch board saves a starting point and sends nothing: only roles that appear after that are alerted. Schedule it often, for example every 15 minutes with cron or Windows Task Scheduler. Runs share the state files, so a run that starts while another is sweeping exits with code 3 and tries again next time.
+`python -m jobscout watch` sweeps only the boards in `[boards] watch` and sends an alert through your `[notify]` settings the moment a new role there passes your rules. Right before an alert goes out, each role is checked again: the pay gate, then the same live check `python -m jobscout verify` runs against the employer's own board. A role that is no longer LIVE is dropped, and the alert shows the check time and the pay verdict. It never alerts the same role twice (`state/alerted.tsv`), and alerted roles count as sent, so the daily shortlist does not repeat them. The first look at a watch board saves a starting point and sends nothing: only roles that appear after that are alerted. Schedule it often, for example every 15 minutes with cron or Windows Task Scheduler. Runs share the state files, so a run that starts while another is sweeping exits with code 3 and tries again next time.
 
 ## Privacy and fair use
 

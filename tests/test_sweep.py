@@ -170,6 +170,13 @@ class Industry(unittest.TestCase):
 
 
 class Watch(Base):
+    def setUp(self):
+        super().setUp()
+        self.live = {}  # url -> verdict; anything not listed is LIVE
+        p = mock.patch.object(pipeline, "ats_verify", lambda url: (self.live.get(url, "LIVE"), "test"))
+        p.start()
+        self.addCleanup(p.stop)
+
     def watch_cfg(self):
         return make_cfg(self.tmp, boards={"extra": [], "watch": ["ashby acmehealth"]})
 
@@ -203,6 +210,20 @@ class Watch(Base):
         with mock.patch.object(pipeline.notify, "send", lambda *a: False):
             pipeline.watch(self.watch_cfg(), log=lambda *a: None)
         self.assertEqual(self.watch_once(200, [job("a"), job("b", title="Head of Product")])[0], ["b"])
+
+    def test_role_closed_before_the_alert_is_not_sent(self):
+        self.watch_once(200, [job("a")])
+        self.live[job("b").url] = "DEAD"
+        self.assertEqual(self.watch_once(200, [job("a"), job("b", title="Head of Product")]), ([], []))
+
+    def test_alert_says_when_it_was_verified(self):
+        self.watch_once(200, [job("a")])
+        self.responses.append((200, [job("a"), job("b", title="Head of Product", comp="$200K - $250K")]))
+        bodies = []
+        with mock.patch.object(pipeline.notify, "send", lambda cfg, subj, md, html, log: bodies.append(md) or True):
+            pipeline.watch(self.watch_cfg(), log=lambda *a: None)
+        self.assertIn("LIVE on the employer's job board at", bodies[0])
+        self.assertIn("(pay check: ", bodies[0])
 
     def test_alerted_roles_do_not_reach_the_daily_digest(self):
         self.watch_once(200, [job("a")])

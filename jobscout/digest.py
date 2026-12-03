@@ -50,11 +50,17 @@ def markdown(postings, stats, sc, near=()):
 def alert_markdown(postings):
     """The watch alert: short, one block per new role."""
     lines = [f"# New on your watch list, {date.today().isoformat()}", "",
-             f"{len(postings)} new roles. Each was open on the employer's own job board a moment ago.", ""]
+             f"{len(postings)} new roles. Each was checked LIVE on the employer's own job board and its "
+             "pay was checked against your floor just before this alert.", ""]
     for p in postings:
         lines.append(f"### {p.title} at {p.company}")
         lines.append(f"- **Where:** {p.location}")
-        lines.append(f"- **Pay:** {p.extra.get('comp_label', 'not stated')}")
+        pay = p.extra.get('comp_label', 'not stated')
+        if p.extra.get('comp'):
+            pay += f" (pay check: {p.extra['comp']})"
+        lines.append(f"- **Pay:** {pay}")
+        if p.extra.get('verified_at'):
+            lines.append(f"- **Verified:** LIVE on the employer's job board at {p.extra['verified_at']}")
         if p.posted:
             lines.append(f"- **Posted:** {p.posted}")
         lines += [f"- **Apply:** {p.url}", ""]

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import comp, community, config, digest, notify
 from .ats import SUPPORTED, fetch_detail
+from .ats import verify as ats_verify
 from .changelog import ChangeLog
 from .dedup import Ledger, url_key
 from .discover import discover
@@ -211,6 +212,23 @@ def write_stats(path, tier, r):
                                 "applied_closed": len(r.closed)}, indent=1, default=dict), encoding="utf-8")
 
 
+def verify_live(postings, run, check=None):
+    """Re-check each posting on the employer's own board right before an alert goes out, the
+    same check `python -m jobscout verify` runs. Only LIVE postings are alerted. A board list
+    call can be minutes old, and a role can be pulled in between. The check time goes in the alert."""
+    check = check or ats_verify
+    out = []
+    for p in postings:
+        verdict, detail = check(p.url)
+        p.verified = verdict
+        if verdict == "LIVE":
+            p.extra["verified_at"] = datetime.now().strftime("%H:%M")
+            out.append(p)
+        else:
+            run.drops[f"not live at alert time ({verdict.lower()})"] += 1
+    return out
+
+
 def read_alerted(path):
     if not path.exists():
         return set()
@@ -242,6 +260,7 @@ def watch(cfg, dry_run=False, log=print):
             else:
                 fresh.append(p)
         fresh = check_pay(fresh, cfg["pay"]["floor"], r)
+        fresh = verify_live(fresh, r)
         seeded = r.total("seeded")
         log(f"watch: {len(boards)} boards, {r.total('new')} new jobs, {len(fresh)} to alert; dropped {dict(r.drops)}"
             + (f"; first look at {seeded} boards saved as a starting point, no alert" if seeded else ""))
