@@ -17,6 +17,7 @@ from . import comp, community, config, digest, notify
 from .ats import SUPPORTED, fetch_detail
 from .ats import verify as ats_verify
 from .changelog import ChangeLog
+from . import factcheck, taste
 from .dedup import Ledger, url_key
 from .discover import discover
 from .filters import Filter
@@ -162,6 +163,17 @@ def run(cfg, dry_run=False, tier=None, log=print):
         scorer = Scorer(cfg, config.read_profile(cfg))
         ranked = scorer.score(survivors, log)
         r.drops["profile rules"] += len(survivors) - len(ranked)
+        # Claude's lines must not state a number about you that is on no page (factcheck.py),
+        # then skips you logged with a reason lower the score of roles that ask for the same thing.
+        removed = 0
+        if cfg["factcheck"]["enabled"]:
+            facts = config.resolve(cfg, cfg["factcheck"]["facts"]) if cfg["factcheck"]["facts"] else None
+            removed = factcheck.gate_postings(ranked, scorer.profile,
+                                              facts.read_text(encoding="utf-8") if facts and facts.exists() else "")
+        skips, _ = taste.split(ledger.applied)
+        taste.apply_concerns(ranked, skips, cfg["taste"]["penalty"])
+        if any(p.extra.get("score") is not None for p in ranked):
+            ranked.sort(key=lambda p: p.extra.get("score") or 0, reverse=True)
         final = ranked[: cfg["scoring"]["max_results"]]
         for p in final:
             r.count(p.ats, "sent")
@@ -173,6 +185,8 @@ def run(cfg, dry_run=False, tier=None, log=print):
                       "dropped": digest.counts_line(+r.drops)})
         if r.closed:
             stats["applied roles now closed"] = len(r.closed)
+        if removed:
+            stats["lines removed by the fact check"] = removed
         if scorer.tokens_in:
             stats["Claude tokens"] = f"{scorer.tokens_in} in / {scorer.tokens_out} out"
         if exa.calls:
