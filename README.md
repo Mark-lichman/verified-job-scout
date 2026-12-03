@@ -23,7 +23,7 @@ community boards ──┘                (live by definition)                  
 2. **Sweep.** It asks each board's public API for its open jobs. A job the API lists is open right now. That is the "verified" in the name: **search results only ever add boards to sweep, never postings to report.**
 3. **Change log.** It keeps a snapshot of each board's job IDs and looks only at IDs that are new since the last run. See [Only new jobs](#only-new-jobs-the-change-log).
 4. **Rules.** Title, posting age and location filters run for free before any paid step.
-5. **Memory.** It never repeats a job it already sent, or one in your applied list. A role reposted under a new job ID, or moved to another board, is caught by company and title.
+5. **Memory.** It never repeats a job it already sent, or one in your applied list. A role reposted under a new job ID, or moved to another board, is caught by company and title. A cooldown holds a related role at a company you applied to recently (same title family within 60 days, or 90 after a rejection, and at most 2 pending applications per company). An interview there lifts the hold. Held roles are listed at the end of the digest.
 6. **Pay.** It reads the whole posting, because pay ranges usually sit at the very end, and drops roles whose entire range is below your floor.
 7. **Fit.** One small Claude call per batch scores fit against your `profile.md`, with a one-line reason, a concern and what to lead with.
 8. **Delivery.** It saves the shortlist to `digests/` and can email it by SMTP (for example Gmail) or [Resend](https://resend.com). The end of each shortlist counts what the run found and dropped, by reason and by job system, and lists near misses: senior titles your title rules did not match.

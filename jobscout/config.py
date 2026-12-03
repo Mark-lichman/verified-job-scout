@@ -63,6 +63,11 @@ DEFAULTS = {
     },
     # Only look at jobs that are new since the last run (state/snapshots/). See changelog.py.
     "changelog": {"enabled": True},
+    # Hold a role when you recently applied to a related one at the same company. Same title
+    # family (PM ladder, or Director and above) within rejected_days of a rejection or
+    # pending_days of a pending application, or company_cap pending applications at one company.
+    # An interview there lifts every hold. Held roles are listed at the end of the digest.
+    "cooldown": {"enabled": True, "rejected_days": 90, "pending_days": 60, "company_cap": 2},
     "pay": {"floor": 0},
     "discovery": {"enabled": True, "queries": [], "num_results": 10, "find_companies": []},
     "community": {"mindtheproduct": False},

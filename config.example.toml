@@ -69,6 +69,16 @@ overrides = "overrides.txt" # optional lines "<ats> <slug> <tag>" that win over 
 # Turn off to look at every open job each run; the sent list still stops repeats.
 enabled = true
 
+[cooldown]
+# Hold a role when you recently applied to a related one at the same company. Title families:
+# the PM ladder, and Director and above. An interview at the company lifts every hold.
+# Statuses in state/applied.csv: "rejected" (or declined, closed), "interview", "skipped".
+# Anything else counts as pending.
+enabled = true
+rejected_days = 90
+pending_days = 60
+company_cap = 2
+
 [pay]
 floor = 0                   # yearly base in USD. Postings whose whole stated range is below this are dropped.
 

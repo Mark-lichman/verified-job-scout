@@ -169,6 +169,54 @@ class Industry(unittest.TestCase):
         self.assertEqual(r.drops["board outside your industry"], 1)
 
 
+class Cooldown(Base):
+    def applied(self, cfg, title, days, status="applied", company="Acme Health"):
+        from datetime import timedelta
+        from jobscout.dedup import Ledger
+        when = (date.today() - timedelta(days=days)).isoformat()
+        Ledger(cfg["state_dir"]).add_applied(company, title, "", status, when=when)
+
+    def test_same_family_pending_is_held_and_listed(self):
+        cfg = make_cfg(self.tmp)
+        self.applied(cfg, "Senior Product Manager", 10)
+        self.assertEqual(self.run_once(200, [job("a", title="Staff Product Manager")], cfg), [])
+        md = (Path(cfg["digest_dir"]) / f"{date.today().isoformat()}.md").read_text(encoding="utf-8")
+        self.assertIn("## Held by cooldown", md)
+        self.assertIn("you applied to Senior Product Manager", md)
+
+    def test_other_family_passes(self):
+        cfg = make_cfg(self.tmp)
+        self.applied(cfg, "Senior Product Manager", 10)
+        self.assertEqual(self.ids(self.run_once(200, [job("a", title="Director of Product")], cfg)), ["a"])
+
+    def test_rejection_holds_90_days_and_pending_60(self):
+        from jobscout.dedup import Ledger
+        cfg = make_cfg(self.tmp)
+        self.applied(cfg, "Senior PM", 80, "rejected")
+        self.applied(cfg, "Staff PM", 61, company="Other Co")
+        led = Ledger(cfg["state_dir"])
+        self.assertIsNotNone(led.cooldown("Acme Health", "Principal PM"))
+        self.assertIsNone(led.cooldown("Other Co", "Principal PM"), "pending hold ends after 60 days")
+
+    def test_cap_and_interview(self):
+        from jobscout.dedup import Ledger
+        cfg = make_cfg(self.tmp)
+        self.applied(cfg, "Senior PM", 5)
+        self.applied(cfg, "Lead Product Manager", 9)
+        self.assertIsNotNone(Ledger(cfg["state_dir"]).cooldown("Acme Health", "VP of Product"), "third app")
+        self.applied(cfg, "Staff PM", 20, "interview")
+        self.assertIsNone(Ledger(cfg["state_dir"]).cooldown("Acme Health", "VP of Product"),
+                          "an interview lifts every hold")
+
+    def test_skip_is_not_an_application_and_off_switch(self):
+        from jobscout.dedup import Ledger
+        cfg = make_cfg(self.tmp)
+        self.applied(cfg, "Senior PM", 5, "skipped: RCM")
+        self.assertIsNone(Ledger(cfg["state_dir"]).cooldown("Acme Health", "Staff PM"))
+        self.applied(cfg, "Senior PM", 5)
+        self.assertIsNone(Ledger(cfg["state_dir"], {"enabled": False}).cooldown("Acme Health", "Staff PM"))
+
+
 class Watch(Base):
     def setUp(self):
         super().setUp()

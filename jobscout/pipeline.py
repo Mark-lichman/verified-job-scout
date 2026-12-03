@@ -33,6 +33,7 @@ class Run:
         self.drops = Counter()    # reason -> postings dropped
         self.near = []            # near-miss postings
         self.closed = []          # applied postings whose job left the board
+        self.held = []            # postings held back by a cooldown (dedup.Ledger.cooldown)
         self.candidates = []
 
     def count(self, ats, what, n=1):
@@ -82,6 +83,8 @@ def collect(results, reg, changes, ledger, flt, listed, seed_only=False):
             if not reason:
                 st = ledger.status(p)
                 reason = None if st == "NEW" else st.lower()
+                if st == "COOLDOWN":
+                    run.held.append(p)
             keys = Ledger._keys(p.company, p.title, p.url)
             if not reason and (p.key in seen_jobs or not keys.isdisjoint(seen_roles)):
                 reason = "duplicate"
@@ -115,7 +118,7 @@ def run(cfg, dry_run=False, tier=None, log=print):
     if tier == "watch":
         return watch(cfg, dry_run, log)
     state = config.resolve(cfg, cfg["state_dir"])
-    ledger = Ledger(state)
+    ledger = Ledger(state, cfg.get("cooldown"))
     flt = Filter(cfg["search"])
     reg = Registry(cfg, state)
     own = set(config.read_boards(cfg))
@@ -181,7 +184,7 @@ def run(cfg, dry_run=False, tier=None, log=print):
 
         # 4. Write, send, remember.
         near = r.near[: cfg["search"]["near_miss_max"]]
-        md = digest.markdown(final, stats, cfg["scoring"], near)
+        md = digest.markdown(final, stats, cfg["scoring"], near, held=r.held)
         out_dir = config.resolve(cfg, cfg["digest_dir"])
         out_dir.mkdir(parents=True, exist_ok=True)
         today = date.today().isoformat()
@@ -245,7 +248,7 @@ def watch(cfg, dry_run=False, log=print):
         log("watch: no boards in [boards] watch, nothing to do")
         return []
     state = config.resolve(cfg, cfg["state_dir"])
-    ledger = Ledger(state)
+    ledger = Ledger(state, cfg.get("cooldown"))
     reg = Registry(cfg, state)
     changes = ChangeLog(state)
     alerted_path = Path(state) / "alerted.tsv"

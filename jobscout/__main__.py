@@ -88,7 +88,7 @@ def main(argv=None):
             print(f"{verdict:<10} {u} :: {detail}")
         return 1 if bad else 0
     elif args.cmd == "applied":
-        ledger = Ledger(config.resolve(cfg, cfg["state_dir"]))
+        ledger = Ledger(config.resolve(cfg, cfg["state_dir"]), cfg.get("cooldown"))
         if args.action == "list":
             for row in ledger.applied:
                 print(" | ".join(row.get(k, "") for k in ("date", "company", "title", "status", "url")))

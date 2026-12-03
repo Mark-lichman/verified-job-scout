@@ -6,7 +6,7 @@ state/applied.csv  applications: date, company, title, url, status. Edit it by h
 """
 import csv
 import re
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from .ats import parse_url
@@ -77,8 +77,32 @@ def role_keys(company, title, url=""):
     return {f"{n}|{t}" for n in names if len(n) >= 3}
 
 
+_LEAD = re.compile(r"\b(director|head|vice president|chief|cpo|cto|gm|general manager|svp|evp)\b")
+
+
+def family(title):
+    """'lead' for product leadership (Director, Head, VP, CPO), 'ic' for the PM ladder."""
+    return "lead" if _LEAD.search(norm(title)) else "ic"
+
+
+def status_kind(status):
+    """What an applied.csv status means for cooldowns: ignore, interview, rejected or pending."""
+    s = (status or "").lower().strip()
+    if re.match(r"(skipped|blocked|not submitted)", s):
+        return "ignore"
+    if "interview" in s:
+        return "interview"
+    if re.search(r"reject|declin|\bclosed\b", s):
+        return "rejected"
+    return "pending"
+
+
+COOLDOWN_DEFAULTS = {"enabled": True, "rejected_days": 90, "pending_days": 60, "company_cap": 2}
+
+
 class Ledger:
-    def __init__(self, state_dir):
+    def __init__(self, state_dir, cooldown=None):
+        self.cool = dict(COOLDOWN_DEFAULTS, **(cooldown or {}))
         self.dir = Path(state_dir)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.seen_path = self.dir / "seen.tsv"
@@ -111,14 +135,53 @@ class Ledger:
         with self.applied_path.open(encoding="utf-8", newline="") as f:
             return [r for r in csv.DictReader(f) if r.get("company") or r.get("url")]
 
+    def cooldown(self, company, title, url="", today=None):
+        """Hold a role when the user recently applied to a related one at the same company.
+        Same title family within rejected_days of a rejection or pending_days of a pending
+        application, or company_cap pending applications within pending_days. An interview at
+        the company lifts every hold. Returns (until_date, applied_row) or None."""
+        if not self.cool["enabled"] or not title:
+            return None
+        today = today or date.today()
+        names = {n for n in (norm_company(company), norm_company(board_slug(url))) if len(n) >= 3}
+        slug = board_slug(url)
+        apps = []
+        for a in self.applied:
+            same = norm_company(a.get("company")) in names or (slug and board_slug(a.get("url")) == slug)
+            kind = status_kind(a.get("status"))
+            if not same or kind == "ignore":
+                continue
+            try:
+                when = date.fromisoformat((a.get("date") or "")[:10])
+            except ValueError:
+                continue
+            apps.append((when, kind, a))
+        if any(k == "interview" for _, k, _ in apps):
+            return None
+        apps.sort(key=lambda x: x[0], reverse=True)
+        fam = family(title)
+        for when, kind, a in apps:
+            days = self.cool["rejected_days"] if kind == "rejected" else self.cool["pending_days"]
+            if family(a.get("title")) == fam and (today - when).days < days:
+                return when + timedelta(days), a
+        recent = [x for x in apps if x[1] == "pending" and (today - x[0]).days < self.cool["pending_days"]]
+        cap = self.cool["company_cap"]
+        if cap and len(recent) >= cap:
+            return recent[cap - 1][0] + timedelta(self.cool["pending_days"]), recent[cap - 1][2]
+        return None
+
     def status(self, p):
-        """NEW, SEEN or APPLIED for a Posting."""
+        """NEW, SEEN, APPLIED or COOLDOWN for a Posting."""
         k = url_key(p.url)
         rks = self._keys(p.company, p.title, p.url)
         if k in self.applied_urls or not rks.isdisjoint(self.applied_roles):
             return "APPLIED"
         if k in self.seen_urls or not rks.isdisjoint(self.seen_roles):
             return "SEEN"
+        held = self.cooldown(p.company, p.title, p.url)
+        if held:
+            p.extra["held_until"], p.extra["held_by"] = held[0].isoformat(), held[1]
+            return "COOLDOWN"
         return "NEW"
 
     def record_sent(self, postings):
