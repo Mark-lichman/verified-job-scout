@@ -136,6 +136,7 @@ Each run saves the job IDs it saw on every board (`state/snapshots/`), and the n
 - **A job is removed only after it is missing from 2 sweeps in a row.** Boards drop and re-add jobs between calls, and a job that comes back inside that window is not new.
 - **The first look at a board reports its jobs** like any run, with the usual age limit, so new boards in your lists still show up.
 - If a run has more matches than `max_candidates`, the extra ones stay new for the next run.
+- **A standing repost is dropped.** When a job your title rules match leaves its board, `state/history.jsonl` records it. A new job with the same title on the same board, after 2 or more such closings in 180 days, is an opening the employer reposts every month or two, so the run drops it. After one closing, the shortlist sends it with a "Reposted" note.
 
 A dry run (`--dry-run`) does not change the snapshots. Set `[changelog] enabled = false` to look at every open job each run, as before; the sent list still stops repeats. When a job you applied to leaves its board, the run log says so.
 

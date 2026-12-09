@@ -3,7 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -86,6 +86,42 @@ class ChangeLogRules(Base):
         self.run_once(200, [job("a")], cfg)
         stats = (Path(cfg["digest_dir"]) / f"{date.today().isoformat()}-stats.json").read_text(encoding="utf-8")
         self.assertIn('"applied_closed": 1', stats)
+
+    def test_closed_target_title_goes_into_the_history(self):
+        cfg = make_cfg(self.tmp)
+        self.run_once(200, [job("a"), job("b", title="Director of Product"), job("c", title="Nurse")], cfg)
+        self.run_once(200, [], cfg)
+        self.run_once(200, [], cfg)
+        from jobscout.changelog import History
+        h = History(cfg["state_dir"])
+        self.assertEqual(len(h.prior("ashby", "acmehealth", "Director of Product", "new-id")), 1)
+        self.assertEqual(h.prior("ashby", "acmehealth", "Nurse", "new-id"), [], "only titles your rules match")
+
+    def seed_history(self, cfg, closings):
+        from jobscout.changelog import History
+        h = History(cfg["state_dir"])
+        for i, d in enumerate(closings):
+            h.closed("ashby", "acmehealth", f"old{i}", "Head of Product", today=d)
+        h.save()
+
+    def test_reposted_twice_is_dropped(self):
+        cfg = make_cfg(self.tmp)
+        today = date.today()
+        self.seed_history(cfg, [(today - timedelta(days=d)).isoformat() for d in (40, 100)])
+        self.assertEqual(self.run_once(200, [job("n", title="Head of Product")], cfg), [])
+
+    def test_reposted_once_is_sent_with_a_note(self):
+        cfg = make_cfg(self.tmp)
+        closed = (date.today() - timedelta(days=40)).isoformat()
+        self.seed_history(cfg, [closed])
+        got = self.run_once(200, [job("n", title="Head of Product")], cfg)
+        self.assertEqual(self.ids(got), ["n"])
+        self.assertEqual(got[0].extra["reposted"], closed)
+
+    def test_closings_older_than_the_window_do_not_count(self):
+        cfg = make_cfg(self.tmp)
+        self.seed_history(cfg, [(date.today() - timedelta(days=d)).isoformat() for d in (200, 300)])
+        self.assertEqual(self.ids(self.run_once(200, [job("n", title="Head of Product")], cfg)), ["n"])
 
     def test_dry_run_leaves_the_change_log(self):
         self.run_once(200, [job("a")], dry_run=True)

@@ -34,6 +34,9 @@ def markdown(postings, stats, sc, near=(), held=()):
                          + (" (bottom of range is under your floor)" if p.extra.get("comp") == "STRADDLES" else ""))
             if p.posted:
                 lines.append(f"- **Posted:** {p.posted}")
+            if p.extra.get("reposted"):
+                lines.append(f"- **Reposted:** this title closed on this board on {p.extra['reposted']}, "
+                             "so it may be a standing repost")
             for k, label in (("why", "Why you"), ("concern", "Concern"), ("lead_with", "Lead with")):
                 if p.extra.get(k):
                     lines.append(f"- **{label}:** {p.extra[k]}")

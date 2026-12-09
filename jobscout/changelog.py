@@ -20,7 +20,12 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+from .dedup import norm
+
 MISSES = 2
+# A role posted and closed RELIST_MIN or more times on one board inside RELIST_DAYS is a
+# standing repost (an evergreen opening), not a real new role. One earlier closing is a note.
+RELIST_MIN, RELIST_DAYS = 2, 180
 
 
 def board_id(board):
@@ -109,3 +114,40 @@ class ChangeLog:
                 for bid in sorted(snap):
                     f.write(json.dumps(snap[bid], ensure_ascii=False) + "\n")
             os.replace(tmp, p)
+
+
+class History:
+    """state/history.jsonl: one line per closed job whose title passed your title rules,
+    {"ats", "board", "key", "id", "closed"}. Some employers repost the same role every month
+    or two under a new job ID. The change log sees each repost as new, and the sent list
+    misses it when the earlier copy was never sent. This history catches it by board and title."""
+
+    def __init__(self, state_dir):
+        self.path = Path(state_dir) / "history.jsonl"
+        self.rows = {}   # (ats, board_id, title key) -> {job_id: closed date}
+        self.added = []
+        if self.path.exists():
+            for line in self.path.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    e = json.loads(line)
+                    self.rows.setdefault((e["ats"], e["board"], e["key"]), {})[e["id"]] = e["closed"]
+
+    def closed(self, ats, board, job_id, title, today=None):
+        e = {"ats": ats, "board": board_id(board), "key": norm(title), "id": job_id,
+             "closed": today or date.today().isoformat()}
+        self.rows.setdefault((e["ats"], e["board"], e["key"]), {})[job_id] = e["closed"]
+        self.added.append(e)
+
+    def prior(self, ats, board, title, job_id, today=None):
+        """Dates this title closed on this board inside RELIST_DAYS, under other job IDs."""
+        today = date.fromisoformat(today) if today else date.today()
+        got = self.rows.get((ats, board_id(board), norm(title)), {})
+        return sorted(d for jid, d in got.items()
+                      if jid != job_id and (today - date.fromisoformat(d)).days <= RELIST_DAYS)
+
+    def save(self):
+        if self.added:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8", newline="\n") as f:
+                f.writelines(json.dumps(e, ensure_ascii=False) + "\n" for e in self.added)
+            self.added = []
