@@ -320,6 +320,7 @@ The simplest schedule is GitHub Actions. Copy the repository as a **private** re
 |---|---|
 | Each morning | Read the shortlist. For each role, run `applied add <url>` or `skip <url> "<reason>"`. |
 | When an application changes | Set its status in `state/applied.csv` to `interview` or `rejected`. |
+| Every Monday | Run `checkin`. It lists pending applications that crossed three weeks this week. Follow up, or set the status. |
 | Every other week | Run `taste --review` and accept or ignore its proposals. |
 | Every month | Run `lookalikes seeds`, research similar companies, then run `lookalikes add`. |
 | Before sending a note | Put drafts in a file and run `factcheck drafts.txt`. |

@@ -4,7 +4,7 @@ import sys
 
 from . import config, factcheck, lookalike, pipeline, taste
 from .ats import SEARCHED, list_board, parse_url, verify
-from .dedup import Ledger
+from .dedup import CHECKIN_WINDOW, Ledger, checkin_due
 from .registry import Registry, tier_for
 from .sweep import Locked
 
@@ -43,6 +43,9 @@ def main(argv=None):
     add.add_argument("--title", default="")
     add.add_argument("--status", default="applied")
     asub.add_parser("list")
+
+    ck = sub.add_parser("checkin", help="pending applications that crossed three weeks: follow up or update the status")
+    ck.add_argument("--all", action="store_true", help="every pending application past three weeks, not only this week's")
 
     sk = sub.add_parser("skip", help="you passed on a role: record why, so it never comes back and teaches the filters")
     sk.add_argument("url")
@@ -108,6 +111,12 @@ def main(argv=None):
             bad += verdict != "LIVE"
             print(f"{verdict:<10} {u} :: {detail}")
         return 1 if bad else 0
+    elif args.cmd == "checkin":
+        ledger = Ledger(config.resolve(cfg, cfg["state_dir"]), cfg.get("cooldown"))
+        rows = checkin_due(ledger.applied, window=None if args.all else CHECKIN_WINDOW)
+        for d, company, title, status, age in rows:
+            print(f"{d} | {company} | {title} | {status or 'applied'} | {age} days")
+        print(f"# {len(rows)} to check in on", file=sys.stderr)
     elif args.cmd == "skip":
         return main_applied(cfg, args.url, args.company, args.title, f"skipped: {args.reason}")
     elif args.cmd == "taste":

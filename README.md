@@ -74,6 +74,7 @@ python -m jobscout applied add <posting-url>   # you applied: never show this ro
 python -m jobscout applied list
 python -m jobscout skip <posting-url> "<reason>"  # you passed on it: never show it, learn from why
 python -m jobscout taste --review              # what your skips say; proposes at most 3 changes
+python -m jobscout checkin                      # pending applications that crossed 3 weeks this week (--all for every one)
 python -m jobscout factcheck drafts.txt        # numbers and names in your notes must be on file
 python -m jobscout lookalikes seeds            # companies to find lookalikes for
 python -m jobscout verify <url> [<url> ...]    # is this posting still open?
