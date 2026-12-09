@@ -18,6 +18,10 @@ DEFAULTS = {
         "title_exclude": ["marketing", "designer", "analyst", "engineer", "intern", "associate product",
                           "junior", r"\bapm\b", "counsel", "support", "specialist", "reviewer", "sales",
                           "contract(or)?\\b"],
+        # Newer product titles. Each phrase is a whole-word match that also lifts title_exclude
+        # for its own words, so "engineer" still drops "Forward Deployed Engineer".
+        "title_extra": [r"member of product staff", r"product engineer", r"agent deployment",
+                        r"deployment strategist", r"head of ai"],
         "workday_terms": ["product manager", "director product", "head of product",
                           "vice president product", "principal product", "senior product manager"],
         "location_include": [],     # regexes; empty means any location
@@ -59,7 +63,8 @@ DEFAULTS = {
         # Boards that repost other companies' jobs, talent networks and test boards. Matched
         # against the board's name or slug, without case. Never swept, never reported.
         "blocklist": ["jobgether", "signalfire", "embedding vc", "pear-vc", "leverdemo",
-                      "lever implementation training environment"],
+                      "lever implementation training environment",
+                      "clera"],  # an AI recruiter that reposts the same roles from many companies
     },
     # Only look at jobs that are new since the last run (state/snapshots/). See changelog.py.
     "changelog": {"enabled": True},

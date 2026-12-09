@@ -142,6 +142,16 @@ class Filters(unittest.TestCase):
         self.assertEqual(f.why_not(posting(posted="2001-01-01")), "age")
         self.assertIsNone(f.why_not(posting(posted="")))
 
+    def test_title_extra_lifts_the_exclude_for_its_own_words(self):
+        f = Filter(DEFAULTS["search"])
+        for t in ("Product Engineer", "Founding Product Engineer", "Member of Product Staff, Core Product",
+                  "Agent Deployment Lead", "Deployment Strategist", "Head of AI"):
+            self.assertTrue(f.title_ok(t), t)
+        for t in ("Forward Deployed Engineer", "Solutions Engineer", "Product Engineer, Marketing",
+                  "Head of Air Operations", "Product Engineering Manager"):
+            self.assertFalse(f.title_ok(t), t)
+        self.assertFalse(Filter(dict(DEFAULTS["search"], title_extra=[])).title_ok("Product Engineer"))
+
 
 class Misc(unittest.TestCase):
     def test_strip_html(self):

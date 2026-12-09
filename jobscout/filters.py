@@ -12,6 +12,9 @@ class Filter:
     def __init__(self, search):
         self.inc = _rx(search["title_include"])
         self.exc = _rx(search["title_exclude"])
+        # Whole-word phrases that count as a match and override title_exclude for their own words.
+        extra = [t for t in search.get("title_extra") or [] if t]
+        self.extra = re.compile(r"\b(?:" + "|".join(f"(?:{t})" for t in extra) + r")\b", re.I) if extra else None
         self.loc_inc = _rx(search["location_include"])
         self.loc_exc = _rx(search["location_exclude"])
         self.remote_ok = search["remote_ok"]
@@ -28,7 +31,12 @@ class Filter:
                     and not self.title_ok(t) and self.fresh(p.posted) and self.location_ok(p.location, p.remote))
 
     def title_ok(self, title):
-        return bool((not self.inc or self.inc.search(title)) and not (self.exc and self.exc.search(title)))
+        """A title_extra phrase passes on its own, and title_exclude is checked on the rest of the
+        title. With the defaults "Product Engineer" passes, "Product Engineer, Marketing" fails
+        on "marketing", and "Forward Deployed Engineer" holds no phrase, so "engineer" drops it."""
+        rest = self.extra.sub(" ", title) if self.extra else title
+        hit = rest != title or not self.inc or self.inc.search(title)
+        return bool(hit and not (self.exc and self.exc.search(rest)))
 
     def location_ok(self, location, remote=False):
         if self.loc_exc and self.loc_exc.search(location or ""):
