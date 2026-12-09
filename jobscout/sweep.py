@@ -43,6 +43,9 @@ def sweep(boards, terms=(), log=print, fetch=fetch_board, pause=time.sleep):
         for _board, (status, _) in got:
             codes[status] = codes.get(status, 0) + 1
         log(f"sweep: {ats} {len(got)} boards in {time.time() - t0:.0f}s, answers {dict(sorted(codes.items()))}")
+        if len(got) >= 5 and not codes.get(200):
+            # A whole system that answers nothing reads the same as "no new jobs" in the shortlist.
+            log(f"sweep: WARNING {ats} answered no board with 200. Its jobs are missing from this run.")
         return ats, got
 
     if by_ats:

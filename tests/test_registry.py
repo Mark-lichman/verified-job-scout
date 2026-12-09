@@ -121,6 +121,15 @@ class RegistryRules(unittest.TestCase):
 
 
 class Sweeping(unittest.TestCase):
+    def test_a_system_that_answers_nothing_is_reported(self):
+        lines = []
+        fetch = lambda ats, board, terms: (429, []) if ats == "greenhouse" else (200, [])
+        boards = [("greenhouse", f"g{i}") for i in range(5)] + [("ashby", f"a{i}") for i in range(5)]
+        sweep(boards, log=lines.append, fetch=fetch, pause=lambda s: None)
+        warned = [l for l in lines if "WARNING" in l]
+        self.assertEqual(len(warned), 1)
+        self.assertIn("greenhouse", warned[0])
+
     def test_parallelism_limits_and_pauses(self):
         live, peak, pauses = {}, {}, []
         lock = threading.Lock()
