@@ -16,7 +16,7 @@ from pathlib import Path
 from . import comp, community, config, digest, notify
 from .ats import SUPPORTED, fetch_detail
 from .ats import verify as ats_verify
-from .changelog import ChangeLog
+from .changelog import RELIST_MIN, ChangeLog, History
 from . import factcheck, taste
 from .dedup import Ledger, url_key
 from .discover import discover
@@ -53,9 +53,10 @@ class Run:
         return out
 
 
-def collect(results, reg, changes, ledger, flt, listed, seed_only=False):
+def collect(results, reg, changes, ledger, flt, listed, seed_only=False, history=None):
     """Sweep results -> candidate postings. Applies the change log, the board's industry tag,
-    the title, age and location rules, the sent and applied memory, and in-run duplicates."""
+    the title, age and location rules, the repost history, the sent and applied memory, and
+    in-run duplicates."""
     run = Run()
     listed = {key(a, b) for a, b in listed}
     seen_jobs, seen_roles = set(), set()
@@ -73,6 +74,10 @@ def collect(results, reg, changes, ledger, flt, listed, seed_only=False):
                 run.count(ats, "seeded")
             run.closed += [(ats, board, title, url) for _, title, url in ch.removed
                            if url and url_key(url) in ledger.applied_urls]
+            if history is not None:
+                for jid, title, _url in ch.removed:
+                    if flt.title_ok(title or ""):
+                        history.closed(ats, board, jid, title)
         run.count(ats, "new", len(new))
         if key(ats, board) not in listed and not reg.in_industry(ats, board):
             run.drops["board outside your industry"] += len(new)
@@ -81,6 +86,12 @@ def collect(results, reg, changes, ledger, flt, listed, seed_only=False):
             reason = flt.why_not(p)
             if reason == "title" and flt.near_miss(p):
                 run.near.append(p)
+            if not reason and history is not None:
+                before = history.prior(ats, board, p.title, p.job_id)
+                if len(before) >= RELIST_MIN:
+                    reason = "reposted"
+                elif before:
+                    p.extra["reposted"] = before[-1]
             if not reason:
                 st = ledger.status(p)
                 reason = None if st == "NEW" else st.lower()
@@ -139,9 +150,10 @@ def run(cfg, dry_run=False, tier=None, log=print):
 
     # 2. Sweep every board through its own API, then keep only what is new since the last run.
     changes = ChangeLog(state) if cfg["changelog"]["enabled"] else None
+    history = History(state) if changes else None
     with state_lock(state):
         results = sweep(boards, cfg["search"]["workday_terms"], log)
-        r = collect(results, reg, changes, ledger, flt, set(own) | set(watch_list))
+        r = collect(results, reg, changes, ledger, flt, set(own) | set(watch_list), history=history)
         kept = r.candidates
         log(f"sweep: {r.total('found')} open jobs, {r.total('new')} new since the last run" if changes else
             f"sweep: {r.total('found')} open jobs")
@@ -216,6 +228,7 @@ def run(cfg, dry_run=False, tier=None, log=print):
         ledger.record_sent(final)
         if changes:
             changes.save()
+            history.save()
         reg.save()
     if new_boards:
         with (Path(state) / "boards-discovered.txt").open("a", encoding="utf-8") as f:
@@ -265,11 +278,12 @@ def watch(cfg, dry_run=False, log=print):
     ledger = Ledger(state, cfg.get("cooldown"))
     reg = Registry(cfg, state)
     changes = ChangeLog(state)
+    history = History(state)
     alerted_path = Path(state) / "alerted.tsv"
     alerted = read_alerted(alerted_path)
     with state_lock(state):
         results = sweep(boards, cfg["search"]["workday_terms"], log)
-        r = collect(results, reg, changes, ledger, Filter(cfg["search"]), boards, seed_only=True)
+        r = collect(results, reg, changes, ledger, Filter(cfg["search"]), boards, seed_only=True, history=history)
         fresh = []
         for p in r.candidates:
             if url_key(p.url) in alerted:
@@ -304,6 +318,7 @@ def watch(cfg, dry_run=False, log=print):
                 log(f"watch: alerted {len(fresh)} new roles by {cfg['notify']['method']}")
         if sent:
             changes.save()
+            history.save()
             reg.save()
         else:
             log("watch: the alert was not sent; the change log is unchanged so the next run tries again")

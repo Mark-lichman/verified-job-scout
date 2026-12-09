@@ -74,6 +74,7 @@ python -m jobscout applied add <posting-url>   # you applied: never show this ro
 python -m jobscout applied list
 python -m jobscout skip <posting-url> "<reason>"  # you passed on it: never show it, learn from why
 python -m jobscout taste --review              # what your skips say; proposes at most 3 changes
+python -m jobscout checkin                      # pending applications that crossed 3 weeks this week (--all for every one)
 python -m jobscout factcheck drafts.txt        # numbers and names in your notes must be on file
 python -m jobscout lookalikes seeds            # companies to find lookalikes for
 python -m jobscout verify <url> [<url> ...]    # is this posting still open?
@@ -120,12 +121,12 @@ The tier says which boards a run sweeps:
 
 | Tier | Boards | When |
 |---|---|---|
-| `daily` | your lists, the watch list, registry boards tagged with your industry | every day |
-| `weekly` | daily, plus registry boards that are quiet (no open jobs), untagged or not answering | once a week, so tags stay fresh |
+| `daily` | your lists, the watch list, registry boards tagged with your industry, except registry Workday boards | every day |
+| `weekly` | daily, plus registry Workday boards and registry boards that are quiet (no open jobs), untagged or not answering | twice a week, so tags stay fresh |
 | `full` | every registry board | once a month |
-| `auto` | full on the 1st, weekly on Sundays, daily otherwise | set `tier = "auto"` and run daily |
+| `auto` | full on the 1st, weekly on Wednesdays and Sundays, daily otherwise | set `tier = "auto"` and run daily |
 
-Boards that answered 404 are skipped except in `full`. In `weekly` and `full`, Workday tenants are swept only when tagged or named like your field: Workday allows about one request at a time, so all of its tenants would take many hours. Each system has its own limit on parallel requests (Greenhouse 6, Paylocity 2 with a pause, Workday 1 with a pause), learned from sweeps that got rate limited. A full sweep of the Ashby, Lever and Greenhouse boards (about 14,000) took under 10 minutes and about 2 GB of data, with no AI tokens.
+Boards that answered 404 are skipped except in `full`. Registry Workday boards wait for `weekly`: in one trial they took most of a 2 to 3.6 hour sweep, with many rate limits, for about a quarter of the new roles. Workday boards in your own lists still run every day. In `weekly` and `full`, Workday tenants are swept only when tagged or named like your field: Workday allows about one request at a time, so all of its tenants would take many hours. Each system has its own limit on parallel requests (Greenhouse 6, Paylocity 2 with a pause, Workday 1 with a pause), learned from sweeps that got rate limited. A full sweep of the Ashby, Lever and Greenhouse boards (about 14,000) took under 10 minutes and about 2 GB of data, with no AI tokens.
 
 ## Only new jobs: the change log
 
@@ -136,6 +137,7 @@ Each run saves the job IDs it saw on every board (`state/snapshots/`), and the n
 - **A job is removed only after it is missing from 2 sweeps in a row.** Boards drop and re-add jobs between calls, and a job that comes back inside that window is not new.
 - **The first look at a board reports its jobs** like any run, with the usual age limit, so new boards in your lists still show up.
 - If a run has more matches than `max_candidates`, the extra ones stay new for the next run.
+- **A standing repost is dropped.** When a job your title rules match leaves its board, `state/history.jsonl` records it. A new job with the same title on the same board, after 2 or more such closings in 180 days, is an opening the employer reposts every month or two, so the run drops it. After one closing, the shortlist sends it with a "Reposted" note.
 
 A dry run (`--dry-run`) does not change the snapshots. Set `[changelog] enabled = false` to look at every open job each run, as before; the sent list still stops repeats. When a job you applied to leaves its board, the run log says so.
 

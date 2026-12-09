@@ -5,7 +5,9 @@ import unittest
 from jobscout import comp
 from jobscout.ats import Posting, parse_url, strip_html, _workday_age
 from jobscout.config import DEFAULTS
-from jobscout.dedup import Ledger, board_slug, norm, norm_company, role_keys, url_key
+from datetime import date
+
+from jobscout.dedup import Ledger, board_slug, checkin_due, norm, norm_company, role_keys, url_key
 from jobscout.filters import Filter
 
 
@@ -56,6 +58,19 @@ class Dedup(unittest.TestCase):
         self.assertEqual(url_key("https://acme.com/careers?gh_jid=4451765009"), "4451765009")
         self.assertEqual(url_key("https://jobs.ashbyhq.com/Unlearn/0B2F1C3D-1111-2222-3333-444455556666"),
                          url_key("https://jobs.ashbyhq.com/unlearn/0b2f1c3d-1111-2222-3333-444455556666/application"))
+
+    def test_checkin_lists_each_pending_application_once(self):
+        today = date(2026, 12, 14)
+        apps = [{"date": "2026-11-23", "company": "A", "title": "PM", "status": "applied"},       # 21 days
+                {"date": "2026-11-17", "company": "B", "title": "PM", "status": "pending"},       # 27 days
+                {"date": "2026-11-16", "company": "C", "title": "PM", "status": "applied"},       # 28 days
+                {"date": "2026-11-24", "company": "D", "title": "PM", "status": "applied"},       # 20 days
+                {"date": "2026-11-20", "company": "E", "title": "PM", "status": "rejected"},
+                {"date": "2026-11-20", "company": "F", "title": "PM", "status": "interview 12/01"},
+                {"date": "2026-11-20", "company": "G", "title": "PM", "status": "skipped: onsite"},
+                {"date": "", "company": "H", "title": "PM", "status": "applied"}]
+        self.assertEqual([r[1] for r in checkin_due(apps, today)], ["B", "A"])
+        self.assertEqual([r[1] for r in checkin_due(apps, today, window=None)], ["C", "B", "A"])
 
     def test_norm(self):
         self.assertEqual(norm("Sr. PM, Platform"), norm("Senior Product Manager Platform"))
@@ -141,6 +156,16 @@ class Filters(unittest.TestCase):
         self.assertIsNone(f.why_not(posting(location="Remote, US")))
         self.assertEqual(f.why_not(posting(posted="2001-01-01")), "age")
         self.assertIsNone(f.why_not(posting(posted="")))
+
+    def test_title_extra_lifts_the_exclude_for_its_own_words(self):
+        f = Filter(DEFAULTS["search"])
+        for t in ("Product Engineer", "Founding Product Engineer", "Member of Product Staff, Core Product",
+                  "Agent Deployment Lead", "Deployment Strategist", "Head of AI"):
+            self.assertTrue(f.title_ok(t), t)
+        for t in ("Forward Deployed Engineer", "Solutions Engineer", "Product Engineer, Marketing",
+                  "Head of Air Operations", "Product Engineering Manager"):
+            self.assertFalse(f.title_ok(t), t)
+        self.assertFalse(Filter(dict(DEFAULTS["search"], title_extra=[])).title_ok("Product Engineer"))
 
 
 class Misc(unittest.TestCase):

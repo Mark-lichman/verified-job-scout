@@ -47,7 +47,7 @@ Stages 1 to 7 cost nothing but bandwidth. Only stage 8 calls a paid AI model, an
 | 2. Sweep | Calls each board's public API (Greenhouse, Ashby, Lever and 7 more). | A job the API lists is open right now. | Board lists and the tier |
 | 3. Change log | Compares today's job IDs with the last run's. | You see each job once, the day it appears. | `[changelog]` |
 | 4. Rules | Applies your title, age and location rules, and skips boards outside your field. | These checks are free, so they run before anything paid. | `[search]`, `[registry] industry` |
-| 5. Memory | Drops jobs already sent or applied to, including reposts under a new job ID. | Reposts are common: one day's sweep caught 42. | `state/applied.csv` |
+| 5. Memory | Drops jobs already sent or applied to, including reposts under a new job ID, and titles that closed 2 or more times on the same board in 180 days. | Reposts are common: one day's sweep caught 42. | `state/applied.csv`, `state/history.jsonl` |
 | 6. Cooldown | Holds a role in the same title family at a company you applied to within 60 days (90 after a rejection), or where you have 2 pending applications. | A second application to the same team rarely helps. An interview lifts the hold. | `[cooldown]` |
 | 7. Pay | Reads the whole posting and drops it if the entire pay range is below your floor. | Pay ranges usually sit at the very end of a posting. | `[pay] floor` |
 | 8. Fit | Claude scores each role from 0 to 100, with a reason, a concern and what to lead with. | It reads your profile, not keywords. | `profile.md`, `[scoring]` |
@@ -63,10 +63,10 @@ A sweep asks each board's API for its open jobs. The tier (the size of a run) de
 
 | Tier | Boards swept | Typical use |
 |---|---|---|
-| `daily` | your board lists, the watch list, and registry boards tagged with your industry | every day |
-| `weekly` | daily, plus registry boards that are quiet (no open jobs), untagged or not answering | once a week, so tags stay fresh |
+| `daily` | your board lists, the watch list, and registry boards tagged with your industry, except registry Workday boards | every day |
+| `weekly` | daily, plus registry Workday boards and registry boards that are quiet (no open jobs), untagged or not answering | twice a week, so tags stay fresh |
 | `full` | every board in the registry, including ones that answered 404 before | once a month |
-| `auto` | full on the 1st, weekly on Sundays, daily on other days | set `tier = "auto"` and schedule a daily run |
+| `auto` | full on the 1st, weekly on Wednesdays and Sundays, daily on other days | set `tier = "auto"` and schedule a daily run |
 
 ### Where the boards come from
 
@@ -320,6 +320,7 @@ The simplest schedule is GitHub Actions. Copy the repository as a **private** re
 |---|---|
 | Each morning | Read the shortlist. For each role, run `applied add <url>` or `skip <url> "<reason>"`. |
 | When an application changes | Set its status in `state/applied.csv` to `interview` or `rejected`. |
+| Every Monday | Run `checkin`. It lists pending applications that crossed three weeks this week. Follow up, or set the status. |
 | Every other week | Run `taste --review` and accept or ignore its proposals. |
 | Every month | Run `lookalikes seeds`, research similar companies, then run `lookalikes add`. |
 | Before sending a note | Put drafts in a file and run `factcheck drafts.txt`. |

@@ -97,6 +97,27 @@ def status_kind(status):
     return "pending"
 
 
+CHECKIN_AFTER, CHECKIN_WINDOW = 21, 7
+
+
+def checkin_due(applied, today=None, window=CHECKIN_WINDOW):
+    """Pending applications CHECKIN_AFTER or more days old, as (date, company, title, status, age).
+    With the default window each one shows up once, in the week it crosses three weeks, so a
+    weekly check lists it a single time. window=None lists every pending one past three weeks."""
+    today = today or date.today()
+    out = []
+    for a in applied:
+        try:
+            age = (today - date.fromisoformat((a.get("date") or "")[:10])).days
+        except ValueError:
+            continue
+        if age < CHECKIN_AFTER or (window and age >= CHECKIN_AFTER + window):
+            continue
+        if status_kind(a.get("status")) == "pending":
+            out.append((a["date"][:10], a.get("company", ""), a.get("title", ""), a.get("status", ""), age))
+    return sorted(out)
+
+
 COOLDOWN_DEFAULTS = {"enabled": True, "rejected_days": 90, "pending_days": 60, "company_cap": 2}
 
 
