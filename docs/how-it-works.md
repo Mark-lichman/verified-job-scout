@@ -63,10 +63,10 @@ A sweep asks each board's API for its open jobs. The tier (the size of a run) de
 
 | Tier | Boards swept | Typical use |
 |---|---|---|
-| `daily` | your board lists, the watch list, and registry boards tagged with your industry | every day |
-| `weekly` | daily, plus registry boards that are quiet (no open jobs), untagged or not answering | once a week, so tags stay fresh |
+| `daily` | your board lists, the watch list, and registry boards tagged with your industry, except registry Workday boards | every day |
+| `weekly` | daily, plus registry Workday boards and registry boards that are quiet (no open jobs), untagged or not answering | twice a week, so tags stay fresh |
 | `full` | every board in the registry, including ones that answered 404 before | once a month |
-| `auto` | full on the 1st, weekly on Sundays, daily on other days | set `tier = "auto"` and schedule a daily run |
+| `auto` | full on the 1st, weekly on Wednesdays and Sundays, daily on other days | set `tier = "auto"` and schedule a daily run |
 
 ### Where the boards come from
 

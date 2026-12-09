@@ -35,9 +35,9 @@ DEFAULTS = {
         "near_miss_hints": ["platform", "solution", "strateg", "innovation", "general manager", "portfolio",
                             "roadmap", "offering", "digital", "growth", "monetization"],
     },
-    # tier: daily (your lists, the watch list and registry boards tagged with your industry),
-    # weekly (daily plus quiet, untagged and erroring registry boards), full (every registry
-    # board), auto (full on the 1st of the month, weekly on Sundays, daily otherwise).
+    # tier: daily (your lists, the watch list and registry boards tagged with your industry, except
+    # registry Workday boards), weekly (daily plus registry Workday boards and quiet, untagged and erroring registry boards), full (every registry
+    # board), auto (full on the 1st of the month, weekly on Wednesdays and Sundays, daily otherwise).
     "boards": {"lists": ["health"], "extra": [], "watch": [], "tier": "daily"},
     # The board registry (state/boards.csv) is built by `python -m jobscout boards import <dir>`
     # from public board lists, and updated by every run.

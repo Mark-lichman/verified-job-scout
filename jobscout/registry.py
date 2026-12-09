@@ -45,11 +45,12 @@ def key(ats, slug):
 
 
 def tier_for(name, today=None):
-    """'auto' becomes full on the 1st of the month, weekly on Sundays, daily otherwise."""
+    """'auto' becomes full on the 1st of the month, weekly on Wednesdays and Sundays, daily
+    otherwise. Twice a week, because the daily tier no longer sweeps registry Workday boards."""
     if name != "auto":
         return name
     today = today or date.today()
-    return "full" if today.day == 1 else "weekly" if today.weekday() == 6 else "daily"
+    return "full" if today.day == 1 else "weekly" if today.weekday() in (2, 6) else "daily"
 
 
 class Tagger:
@@ -205,6 +206,10 @@ class Registry:
                     tier == "weekly" and (r["tag"] in ("quiet", "") or r["status"] not in ("200", "404")))
                 if ok and not tagged and r["ats"] in SLOW and not self.tagger.name_hit(r["name"] or r["slug"]):
                     ok = False  # thousands of untagged Workday tenants would take many hours
+                if ok and tier == "daily" and r["ats"] in SLOW:
+                    # Registry Workday boards took 1.75 to 2.75 hours of a 2 to 3.6 hour sweep, with
+                    # many 429s, for about a quarter of the new roles. Your own lists still run daily.
+                    ok = False
                 if ok:
                     out[k] = (r["ats"], r["slug"])
         blocked = [b for b in out.values() if self.blocked(b[0], b[1], (self.rows.get(key(*b)) or {}).get("name", ""))]

@@ -42,8 +42,8 @@ extra = [                   # your own boards, one per line: "<ats> <slug>"
 # alerts you (through [notify]) the moment a new role appears. Same "<ats> <slug>" format.
 watch = []
 # Which boards `run` sweeps: daily (your lists, the watch list and registry boards tagged with
-# your industry), weekly (plus quiet, untagged and erroring registry boards), full (every
-# registry board), or auto (full on the 1st, weekly on Sundays, daily otherwise).
+# your industry, except registry Workday boards), weekly (plus registry Workday boards and quiet, untagged and erroring registry boards), full (every
+# registry board), or auto (full on the 1st, weekly on Wednesdays and Sundays, daily otherwise).
 tier = "daily"
 
 [registry]

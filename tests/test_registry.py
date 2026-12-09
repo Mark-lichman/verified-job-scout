@@ -90,9 +90,11 @@ class RegistryRules(unittest.TestCase):
         reg.record("teamtailor", "nordwind.teamtailor.com", 429, [])  # erroring, untagged
         own, watch = [("greenhouse", "mine")], [("lever", "watched")]
         daily = reg.pick("daily", own, watch)
-        self.assertEqual(daily, [("ashby", "acme health"), ("greenhouse", "mine"), ("lever", "watched"),
-                                 ("workday", "bigclinic.wd5.myworkdayjobs.com Careers")])
+        self.assertEqual(daily, [("ashby", "acme health"), ("greenhouse", "mine"), ("lever", "watched")],
+                         "registry Workday boards wait for the weekly tier")
+        self.assertIn(("workday", "t.wd1.myworkdayjobs.com X"), reg.pick("daily", [("workday", "t.wd1.myworkdayjobs.com X")]))
         weekly = reg.pick("weekly", own, watch)
+        self.assertIn(("workday", "bigclinic.wd5.myworkdayjobs.com Careers"), weekly)
         self.assertIn(("ashby", "rocket"), weekly)
         self.assertIn(("teamtailor", "nordwind.teamtailor.com"), weekly)
         self.assertNotIn(("workday", "steel.wd1.myworkdayjobs.com Ext"), weekly)
@@ -113,6 +115,7 @@ class RegistryRules(unittest.TestCase):
     def test_auto_tier(self):
         self.assertEqual(tier_for("auto", date(2026, 12, 1)), "full")
         self.assertEqual(tier_for("auto", date(2026, 12, 6)), "weekly")  # a Sunday
+        self.assertEqual(tier_for("auto", date(2026, 12, 9)), "weekly")  # a Wednesday
         self.assertEqual(tier_for("auto", date(2026, 12, 3)), "daily")
         self.assertEqual(tier_for("weekly"), "weekly")
 

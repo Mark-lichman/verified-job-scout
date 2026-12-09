@@ -120,12 +120,12 @@ The tier says which boards a run sweeps:
 
 | Tier | Boards | When |
 |---|---|---|
-| `daily` | your lists, the watch list, registry boards tagged with your industry | every day |
-| `weekly` | daily, plus registry boards that are quiet (no open jobs), untagged or not answering | once a week, so tags stay fresh |
+| `daily` | your lists, the watch list, registry boards tagged with your industry, except registry Workday boards | every day |
+| `weekly` | daily, plus registry Workday boards and registry boards that are quiet (no open jobs), untagged or not answering | twice a week, so tags stay fresh |
 | `full` | every registry board | once a month |
-| `auto` | full on the 1st, weekly on Sundays, daily otherwise | set `tier = "auto"` and run daily |
+| `auto` | full on the 1st, weekly on Wednesdays and Sundays, daily otherwise | set `tier = "auto"` and run daily |
 
-Boards that answered 404 are skipped except in `full`. In `weekly` and `full`, Workday tenants are swept only when tagged or named like your field: Workday allows about one request at a time, so all of its tenants would take many hours. Each system has its own limit on parallel requests (Greenhouse 6, Paylocity 2 with a pause, Workday 1 with a pause), learned from sweeps that got rate limited. A full sweep of the Ashby, Lever and Greenhouse boards (about 14,000) took under 10 minutes and about 2 GB of data, with no AI tokens.
+Boards that answered 404 are skipped except in `full`. Registry Workday boards wait for `weekly`: in one trial they took most of a 2 to 3.6 hour sweep, with many rate limits, for about a quarter of the new roles. Workday boards in your own lists still run every day. In `weekly` and `full`, Workday tenants are swept only when tagged or named like your field: Workday allows about one request at a time, so all of its tenants would take many hours. Each system has its own limit on parallel requests (Greenhouse 6, Paylocity 2 with a pause, Workday 1 with a pause), learned from sweeps that got rate limited. A full sweep of the Ashby, Lever and Greenhouse boards (about 14,000) took under 10 minutes and about 2 GB of data, with no AI tokens.
 
 ## Only new jobs: the change log
 
