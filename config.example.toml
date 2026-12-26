@@ -124,6 +124,15 @@ max_results = 15            # the most roles in one shortlist
 tier_a = 70
 tier_b = 55
 
+[lodelock]
+# Share what each run sweeps with Lodelock, a public database of companies whose governance protects
+# their mission (https://github.com/Mark-lichman/lodelock). It sends company names, job boards and
+# open roles. It never sends your profile, scores, shortlist, applications, skips or email address.
+enabled = false
+api = ""                    # the Lodelock intake URL, ending in /v1/intake
+# only_industry = true      # only your lists, the watch list and boards with your industry tag
+# key_env = "LODELOCK_SENDER_KEY"   # optional sender key: higher limits, and closed roles get marked
+
 [notify]
 method = "file"             # file | smtp | resend
 to = ""                     # your email address

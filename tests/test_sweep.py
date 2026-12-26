@@ -319,3 +319,15 @@ class Watch(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LodelockHook(Base):
+    def test_a_run_shares_the_sweep_only_when_turned_on(self):
+        calls = []
+        with mock.patch.object(pipeline.lodelock, "send", lambda cfg, results, reg, listed, log: calls.append(sorted(results))):
+            self.run_once(200, [job("a")])
+            self.assertEqual(calls, [], "off by default")
+            self.run_once(200, [job("b")], cfg=make_cfg(self.tmp, lodelock={"enabled": True}))
+            self.assertEqual(calls, [[("ashby", "acmehealth")]])
+            self.run_once(200, [job("c")], cfg=make_cfg(self.tmp, lodelock={"enabled": True}), dry_run=True)
+            self.assertEqual(len(calls), 1, "a dry run sends nothing")
