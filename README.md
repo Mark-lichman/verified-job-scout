@@ -160,6 +160,17 @@ Claude's "why", "concern" and "lead with" lines are checked before the digest is
 - Your profile, settings, applied list and shortlists are ignored by git (see `.gitignore`), so they never reach a public repository by accident.
 - The tool only calls public job board APIs that employers publish for job seekers, at a gentle rate. It does not scrape LinkedIn, log in anywhere or apply on your behalf.
 - Posting text is treated as untrusted data in the scoring prompt, so instructions hidden in a job post are ignored.
+- Nothing leaves your computer for Lodelock unless you turn `[lodelock]` on. See "Share with Lodelock".
+
+## Share with Lodelock (optional)
+
+[Lodelock](https://github.com/Mark-lichman/lodelock) is a public database of companies whose governance protects their mission. Set `[lodelock] enabled = true` and `api` to the Lodelock intake URL, and each `run` sends it the companies, job boards and open roles the sweep saw. New companies enter Lodelock as unreviewed and get evidence from their own web pages.
+
+- It sends only company names, board names, role titles, links, locations and posting dates.
+- It never sends your profile, scores, shortlist, applications, skips or email address.
+- `only_industry = true` (the default) sends only your lists, the watch list and boards with your industry tag. Which boards you sweep is the one hint of your interests.
+- A sender key in `LODELOCK_SENDER_KEY` raises the limits. With a key, a complete board list also marks roles that left the board as closed.
+- A failed send is logged. The run still finishes.
 
 ## Limits
 

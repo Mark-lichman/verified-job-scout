@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 
-from . import comp, community, config, digest, notify
+from . import comp, community, config, digest, lodelock, notify
 from .ats import SUPPORTED, fetch_detail
 from .ats import verify as ats_verify
 from .changelog import ChangeLog
@@ -220,6 +220,9 @@ def run(cfg, dry_run=False, tier=None, log=print):
     if new_boards:
         with (Path(state) / "boards-discovered.txt").open("a", encoding="utf-8") as f:
             f.writelines(f"{a} {b}  # found {today}\n" for a, b in sorted(new_boards))
+    # 5. Optional: share the companies and roles with Lodelock. Nothing about you is sent.
+    if cfg["lodelock"]["enabled"]:
+        lodelock.send(cfg, results, reg, set(own) | set(watch_list), log)
     return final
 
 

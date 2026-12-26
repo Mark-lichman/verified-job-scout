@@ -82,6 +82,10 @@ DEFAULTS = {
     "community": {"mindtheproduct": False},
     "scoring": {"model": "claude-haiku-5-5", "max_candidates": 40, "max_results": 15,
                 "tier_a": 70, "tier_b": 55, "batch_size": 8},
+    # Share swept companies, boards and open roles with Lodelock (jobscout/lodelock.py). Off by default.
+    # Nothing about you is sent. only_industry: send only your lists, the watch list and your industry's boards.
+    "lodelock": {"enabled": False, "api": "", "only_industry": True,
+                 "key_env": "LODELOCK_SENDER_KEY"},
     "notify": {"method": "file", "to": "", "from": "", "smtp_host": "smtp.gmail.com", "smtp_port": 587,
                "subject": "Job shortlist for {date}: {count} roles",
                "watch_subject": "New on your watch list: {first}{more}"},
