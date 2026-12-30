@@ -73,7 +73,28 @@ class Sender(unittest.TestCase):
         cfg = make_cfg(self.tmp, lodelock={"enabled": True, "api": "https://lodelock.test/api/lodelock/v1/intake"})
         lodelock.send(cfg, results, FakeRegistry(), set(results), log=lambda *_: None,
                       post=lambda u, b, k: (calls.append(len(b["items"])), (200, {"accepted": 0}))[1])
-        self.assertEqual(calls, [25, 25, 10])
+        self.assertEqual(calls, [5] * 12)
+
+    def test_a_send_waits_long_enough_for_board_checks(self):
+        seen = {}
+
+        class Answer:
+            status = 200
+
+            def json(self):
+                return {}
+
+        def fake_request(url, data=None, headers=None, method=None, timeout=None):
+            seen["timeout"] = timeout
+            return Answer()
+
+        real = lodelock.request
+        lodelock.request = fake_request
+        try:
+            lodelock._post("https://lodelock.test/api/lodelock/v1/intake", {}, "")
+        finally:
+            lodelock.request = real
+        self.assertEqual(seen["timeout"], 180)
 
     def test_no_api_no_send(self):
         logs = []
