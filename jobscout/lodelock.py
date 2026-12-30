@@ -26,7 +26,9 @@ from .http import request
 from .registry import key
 
 FORMAT = "lodelock-intake/1"
-ITEMS_PER_REQUEST = 25
+# Lodelock checks each new board and website before it answers, so a request with many boards runs long.
+ITEMS_PER_REQUEST = 5
+REQUEST_TIMEOUT = 180
 ROLES_PER_ITEM = 500
 ATS_HOSTS = re.compile(r"(^|\.)(greenhouse\.io|ashbyhq\.com|lever\.co|workable\.com|myworkdayjobs\.com|"
                        r"smartrecruiters\.com|rippling\.com|teamtailor\.com|paylocity\.com|icims\.com)$", re.I)
@@ -112,5 +114,5 @@ def send(cfg, results, reg, listed, log=print, post=None):
 
 def _post(url, body, sender_key):
     headers = {"Authorization": f"Bearer {sender_key}"} if sender_key else {}
-    r = request(url, data=body, headers=headers, method="POST", timeout=60)
+    r = request(url, data=body, headers=headers, method="POST", timeout=REQUEST_TIMEOUT)
     return r.status, (r.json() if r.status == 200 else None)
